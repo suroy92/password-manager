@@ -2,6 +2,7 @@ import base64
 import json
 import os
 import sqlite3
+import tempfile
 from typing import Optional, Dict, Any, List
 from .settings_store import _connect, unlock_vault
 from .kdf import derive_fernet_key
@@ -52,8 +53,19 @@ def export_encrypted(db_path: str, table: str, out_path: str, master_password: s
             "ciphertext": base64.b64encode(token).decode('ascii'),
         }
 
-    with open(out_path, "w", encoding="utf-8") as f:
-        json.dump(out, f, separators=(',', ':'))
+    # Use temporary file and atomic rename to ensure data integrity
+    with tempfile.NamedTemporaryFile(mode='w', delete=False, suffix='.tmp', encoding='utf-8') as tmp:
+        tmp_path = tmp.name
+        json.dump(out, tmp, separators=(',', ':'))
+    
+    try:
+        os.rename(tmp_path, out_path)  # Atomic on most filesystems
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except Exception:
+            pass
+        raise
 
     return out_path
 

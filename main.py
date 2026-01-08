@@ -21,11 +21,12 @@ from encryption import (
 )
 
 # Security features
-from pm_core.clipboard import copy_to_clipboard
+from pm_core.clipboard import copy_to_clipboard, clear_clipboard
 from pm_core.export_import import export_encrypted
 from pm_core.rotation import rotate_master_password
 from pm_core.session_lock import SessionLock
 from pm_core.config import DEFAULTS
+from pm_core.settings_store import _unlock_database
 
 
 # =========================
@@ -651,7 +652,9 @@ if __name__ == "__main__":
     
     # Register cleanup on exit
     def on_exit():
+        clear_clipboard(root)  # Clear clipboard before shutdown
         lock_vault()  # clear key from memory before shutdown
+        _unlock_database()  # Release database lock
         root.destroy()
     
     root.protocol("WM_DELETE_WINDOW", on_exit)

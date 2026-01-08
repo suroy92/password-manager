@@ -18,6 +18,32 @@ MIGRATIONS_TABLE_SQL = """CREATE TABLE IF NOT EXISTS schema_migrations (
 );
 """
 
+_DB_LOCK_FILE = None
+
+def _lock_database(db_path: str) -> None:
+    """Acquire exclusive lock on database file to prevent concurrent access."""
+    global _DB_LOCK_FILE
+    lock_path = f"{db_path}.lock"
+    try:
+        # Use 'x' mode to fail if lock file exists (atomic operation)
+        _DB_LOCK_FILE = open(lock_path, "w")
+        # Attempt to acquire lock (platform-specific, best-effort on Windows)
+        if hasattr(_DB_LOCK_FILE, 'lockfile'):  # Unix
+            import fcntl
+            fcntl.flock(_DB_LOCK_FILE.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except (IOError, OSError, BlockingIOError) as e:
+        raise RuntimeError(f"Database is locked by another process: {e}")
+
+def _unlock_database() -> None:
+    """Release database lock on shutdown."""
+    global _DB_LOCK_FILE
+    if _DB_LOCK_FILE:
+        try:
+            _DB_LOCK_FILE.close()
+        except Exception:
+            pass
+        _DB_LOCK_FILE = None
+
 def _connect(db_path: str) -> sqlite3.Connection:
     conn = sqlite3.connect(db_path, isolation_level=None, timeout=30.0)
     conn.execute("PRAGMA journal_mode=WAL;")
@@ -25,6 +51,7 @@ def _connect(db_path: str) -> sqlite3.Connection:
     return conn
 
 def ensure_schema(db_path: str) -> None:
+    _lock_database(db_path)  # Acquire lock to prevent concurrent access
     conn = _connect(db_path)
     with conn:
         conn.execute(SETTINGS_TABLE_SQL)

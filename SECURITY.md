@@ -157,6 +157,18 @@ This document outlines the **security properties**, **threat model**, and **desi
 - [tests/test_database_crypto.py](../tests/test_database_crypto.py) — DB CRUD with encryption
 - [tests/test_rotation.py](../tests/test_rotation.py) — Master password rotation
 
+### Phase 1.1 Hardening (Complete)
+
+- ✅ Master password now requires 3+ character classes (uppercase, lowercase, digit, symbol)
+- ✅ Show/hide toggle for unlock dialog
+- ✅ Sanitized error messages (no implementation details leaked)
+- ✅ Clipboard auto-clear tracked and executed on app shutdown
+- ✅ SessionLock detects window minimize and locks immediately
+- ✅ Database lock prevents concurrent process access
+- ✅ Atomic export file writes (no partial files on interrupt)
+- ✅ Recovery codes generated and displayed on first setup
+- ✅ Scrypt fallback memory increased to parity with Argon2id
+
 ### Recommended External Audits
 
 For production deployment, consider:

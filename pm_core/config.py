@@ -39,7 +39,7 @@ class KdfParams:
     argon2_time_cost: int = 3
     argon2_parallelism: int = 2
     fallback: str = "scrypt"
-    scrypt_N: int = 16384
+    scrypt_N: int = 32768  # Increased to ~32 MiB for parity with Argon2id
     scrypt_r: int = 8
     scrypt_p: int = 1
     salt_bytes: int = 16

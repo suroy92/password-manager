@@ -14,7 +14,7 @@ import string
 
 from pm_core.settings_store import ensure_schema, unlock_vault, bootstrap_first_run
 from pm_core.vault_crypto import VaultCrypto
-from pm_core.ui.dialogs import MasterPasswordDialog, UnlockDialog
+from pm_core.ui.dialogs import MasterPasswordDialog, UnlockDialog, RecoveryCodesDialog
 from pm_core.config import DEFAULTS
 from tkinter import messagebox
 
@@ -51,8 +51,13 @@ def relock_and_unlock(root: tk.Tk) -> None:
     pw = _unlock_pw(root)
     try:
         _CRYPTO = unlock_vault(DB_PATH, pw)
+    except PermissionError:
+        messagebox.showerror("Unlock Failed", "Incorrect password.", parent=root)
+        raise SystemExit("Unlock failed.")
     except Exception as e:
-        messagebox.showerror("Unlock Failed", f"Incorrect password: {e}", parent=root)
+        import logging
+        logging.exception("Vault unlock error")
+        messagebox.showerror("Unlock Failed", "An error occurred. Please try again.", parent=root)
         raise
 
 def initialize_vault(root: tk.Tk) -> VaultCrypto:
@@ -64,7 +69,18 @@ def initialize_vault(root: tk.Tk) -> VaultCrypto:
     try:
         # Try to unlock existing vault
         pw = _unlock_pw(root)
-        _CRYPTO = unlock_vault(DB_PATH, pw)
+        try:
+            _CRYPTO = unlock_vault(DB_PATH, pw)
+        except PermissionError:
+            messagebox.showerror("Unlock Failed", "Incorrect password.", parent=root)
+            raise SystemExit("Unlock failed with incorrect password.")
+        except Exception as e:
+            import logging
+            logging.exception("Vault unlock error")
+            messagebox.showerror("Unlock Failed", "An error occurred. Please try again.", parent=root)
+            raise
+    except SystemExit:
+        raise
     except Exception:
         # First run bootstrap
         pw = _first_run_pw(root)
@@ -79,7 +95,18 @@ def initialize_vault(root: tk.Tk) -> VaultCrypto:
             "scrypt_p": DEFAULTS.kdf.scrypt_p,
         }
         _CRYPTO = bootstrap_first_run(DB_PATH, pw, params)
+        
+        # Generate and show recovery codes on first run
+        _show_recovery_codes(root)
+    
     return _CRYPTO
+
+
+def _show_recovery_codes(root: tk.Tk) -> None:
+    """Generate and display recovery codes for safekeeping."""
+    codes = [secrets.token_hex(8).upper() for _ in range(6)]
+    dlg = RecoveryCodesDialog(root, codes)
+    root.wait_window(dlg)
 
 def _to_bytes(token) -> bytes:
     if isinstance(token, bytes):
