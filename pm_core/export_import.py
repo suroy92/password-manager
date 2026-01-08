@@ -4,7 +4,7 @@ import os
 import sqlite3
 import tempfile
 from typing import Optional, Dict, Any, List
-from .settings_store import _connect, unlock_vault
+from .settings_store import _connect, unlock_vault, get_setting
 from .kdf import derive_fernet_key
 from .vault_crypto import VaultCrypto
 
@@ -45,11 +45,22 @@ def export_encrypted(db_path: str, table: str, out_path: str, master_password: s
             "ciphertext": base64.b64encode(token).decode('ascii'),
         }
     else:
+        # Use the SOURCE vault key derived from its salt + kdf params
         vc = unlock_vault(db_path, master_password)
         token = vc.encrypt_json({"k": base64.b64encode(payload).decode('ascii')})
+        # Include KDF params + salt from the source vault so destination can derive same key
+        conn = _connect(db_path)
+        try:
+            salt = get_setting(conn, "salt")
+            kdf_params_b = get_setting(conn, "kdf_params")
+            kdf_params = json.loads(kdf_params_b.decode("utf-8")) if kdf_params_b else None
+        finally:
+            conn.close()
         out = {
             "version": 1,
             "using_vault_key": True,
+            "kdf": kdf_params,
+            "salt": base64.b64encode(salt).decode('ascii') if salt else None,
             "ciphertext": base64.b64encode(token).decode('ascii'),
         }
 
@@ -77,7 +88,14 @@ def import_encrypted(db_path: str, in_path: str, master_password: str, passphras
     token_b = base64.b64decode(obj["ciphertext"])
 
     if using_vault_key:
-        vc = unlock_vault(db_path, master_password)
+        # Derive the SAME key used by source vault (from export metadata)
+        kdf_params = obj.get("kdf")
+        salt_b64 = obj.get("salt")
+        if not (kdf_params and salt_b64):
+            raise ValueError("Export missing kdf/salt metadata for vault-key import")
+        salt = base64.b64decode(salt_b64)
+        fkey = derive_fernet_key(master_password, salt, kdf_params)
+        vc = VaultCrypto(fkey)
         inner = vc.decrypt_json(token_b)
     else:
         if not passphrase:
@@ -94,7 +112,30 @@ def import_encrypted(db_path: str, in_path: str, master_password: str, passphras
 
     conn = _connect(db_path)
     try:
-        cols = [row[1] for row in conn.execute(f"PRAGMA table_info({table})")]
+        cols_info = list(conn.execute(f"PRAGMA table_info({table})"))
+        cols = [row[1] for row in cols_info]
+        if not cols:
+            # Table doesn't exist; create it based on record keys and inferred types
+            if not records:
+                return 0
+            first = records[0]
+            col_defs = []
+            for k, v in first.items():
+                if k == "id" and isinstance(v, int):
+                    col_defs.append("id INTEGER PRIMARY KEY")
+                else:
+                    col_type = "TEXT"
+                    if isinstance(v, str):
+                        try:
+                            # If base64 decodes cleanly, assume BLOB
+                            base64.b64decode(v, validate=True)
+                            col_type = "BLOB"
+                        except Exception:
+                            col_type = "TEXT"
+                    col_defs.append(f"{k} {col_type}")
+            ddl = f"CREATE TABLE IF NOT EXISTS {table} (" + ", ".join(col_defs) + ")"
+            conn.execute(ddl)
+            cols = list(first.keys())
         placeholders = ", ".join("?" for _ in cols)
         count = 0
         with conn:

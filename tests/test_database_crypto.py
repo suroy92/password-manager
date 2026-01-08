@@ -48,6 +48,8 @@ def test_database_store_and_retrieve_encrypted(tmp_path):
     
     try:
         # Create table
+        # Ensure database module uses the test database path
+        database.DB_FILE = str(db_path)
         database.create_tables()
         
         # Store a password

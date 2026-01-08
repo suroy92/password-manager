@@ -96,7 +96,11 @@ def unlock_vault(db_path: str, master_password: str) -> VaultCrypto:
         kdf_params = json.loads(kdf_params_b.decode("utf-8"))
         fernet_key = derive_fernet_key(master_password, salt, kdf_params)
         crypto = VaultCrypto(fernet_key)
-        txt = crypto.decrypt_text(canary)
+        try:
+            txt = crypto.decrypt_text(canary)
+        except Exception:
+            # Normalize any decrypt failure (e.g., InvalidToken) to PermissionError
+            raise PermissionError("Invalid master password")
         if txt != "canary-ok":
             raise PermissionError("Invalid master password")
         return crypto
@@ -114,7 +118,10 @@ def change_master_password(db_path: str, old_password: str, new_password: str) -
         kdf_params = json.loads(kdf_params_b.decode("utf-8"))
         old_key = derive_fernet_key(old_password, salt, kdf_params)
         old_crypto = VaultCrypto(old_key)
-        if old_crypto.decrypt_text(canary) != "canary-ok":
+        try:
+            if old_crypto.decrypt_text(canary) != "canary-ok":
+                raise PermissionError("Invalid current master password")
+        except Exception:
             raise PermissionError("Invalid current master password")
 
         new_salt = os.urandom(int(kdf_params.get("salt_bytes", 16)))
