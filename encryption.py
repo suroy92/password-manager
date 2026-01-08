@@ -16,6 +16,7 @@ from pm_core.settings_store import ensure_schema, unlock_vault, bootstrap_first_
 from pm_core.vault_crypto import VaultCrypto
 from pm_core.ui.dialogs import MasterPasswordDialog, UnlockDialog
 from pm_core.config import DEFAULTS
+from tkinter import messagebox
 
 DB_PATH = "passwords.db"
 _CRYPTO: Optional[VaultCrypto] = None
@@ -33,6 +34,26 @@ def _unlock_pw(root: tk.Tk) -> str:
     if not dlg.result:
         raise SystemExit("Unlock cancelled.")
     return dlg.result
+
+def lock_vault() -> None:
+    """Clear the vault key from memory, locking the vault."""
+    global _CRYPTO
+    _CRYPTO = None
+
+def is_locked() -> bool:
+    """Return True if the vault is locked."""
+    return _CRYPTO is None
+
+def relock_and_unlock(root: tk.Tk) -> None:
+    """Lock vault and prompt to unlock again. Used for re-unlock after idle lock."""
+    global _CRYPTO
+    lock_vault()
+    pw = _unlock_pw(root)
+    try:
+        _CRYPTO = unlock_vault(DB_PATH, pw)
+    except Exception as e:
+        messagebox.showerror("Unlock Failed", f"Incorrect password: {e}", parent=root)
+        raise
 
 def initialize_vault(root: tk.Tk) -> VaultCrypto:
     """
@@ -72,13 +93,13 @@ def _to_bytes(token) -> bytes:
 def encrypt(plaintext: str) -> bytes:
     """Encrypt a plaintext string into a Fernet token (bytes) for SQLite storage."""
     if _CRYPTO is None:
-        raise RuntimeError("Vault not initialized. Call initialize_vault(root) first.")
+        raise RuntimeError("Vault is locked. Unlock first.")
     return _CRYPTO.encrypt_text(plaintext)
 
 def decrypt(token) -> str:
     """Decrypt a Fernet token (bytes/str/memoryview) back to plaintext string."""
     if _CRYPTO is None:
-        raise RuntimeError("Vault not initialized. Call initialize_vault(root) first.")
+        raise RuntimeError("Vault is locked. Unlock first.")
     return _CRYPTO.decrypt_text(_to_bytes(token))
 
 # ---- Password generator (keeps your old API name/signature) ----

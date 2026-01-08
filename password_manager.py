@@ -1,202 +1,24 @@
-import sqlite3
-import json
-import os
-import random
-import string
-from cryptography.fernet import Fernet
-from datetime import datetime
+"""Compatibility shim: reuse the secured database module.
 
-# --- Configuration and Database Setup ---
-DB_FILE = 'passwords.db'
-KEY_FILE = 'secret.key'
+This file historically duplicated the CRUD logic. It now re-exports the
+vault-backed functions from database.py to keep a single source of truth.
+"""
 
-def get_db_connection():
-    """Establishes a connection to the SQLite database."""
-    conn = sqlite3.connect(DB_FILE)
-    return conn
-
-def create_tables():
-    """Creates the passwords table if it doesn't already exist."""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS passwords (
-            id INTEGER PRIMARY KEY,
-            title TEXT NOT NULL,
-            username TEXT,
-            password TEXT NOT NULL,
-            recovery_codes TEXT,
-            created_at TEXT NOT NULL
-        )
-    """)
-    conn.commit()
-    conn.close()
-
-def generate_key():
-    """Generates a new Fernet key if one doesn't exist and returns it."""
-    if not os.path.exists(KEY_FILE):
-        key = Fernet.generate_key()
-        with open(KEY_FILE, 'wb') as key_file:
-            key_file.write(key)
-    with open(KEY_FILE, 'rb') as key_file:
-        return key_file.read()
-
-KEY = generate_key()
-f = Fernet(KEY)
-
-# --- Password Generation ---
-def generate_secure_password(length=10, numbers=False, symbols=False):
-    """
-    Generates a random, secure password.
-
-    Args:
-        length (int): The length of the password.
-        numbers (bool): True to include numbers, False otherwise.
-        symbols (bool): True to include symbols, False otherwise.
-    
-    Returns:
-        str: The generated password.
-    """
-    chars = string.ascii_letters
-    if numbers:
-        chars += string.digits
-    if symbols:
-        chars += string.punctuation
-    
-    if length < 10:
-        length = 10 # Minimum password length
-        
-    return ''.join(random.choice(chars) for _ in range(length))
-
-# --- CRUD Operations ---
-def store_password(title, username, password, recovery_codes=None):
-    """Stores a new password entry in the database."""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    encrypted_password = f.encrypt(password.encode()).decode()
-    
-    cursor.execute("""
-        INSERT INTO passwords (title, username, password, recovery_codes, created_at)
-        VALUES (?, ?, ?, ?, ?)
-    """, (title, username, encrypted_password, recovery_codes, datetime.now().isoformat()))
-    
-    conn.commit()
-    conn.close()
-    return True
-
-def list_passwords():
-    """Retrieves a list of all password titles and usernames."""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute("SELECT id, title, username FROM passwords")
-    passwords = cursor.fetchall()
-    conn.close()
-    return passwords
-
-def get_password_details(id):
-    """Retrieves a single password entry and decrypts the password."""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute("SELECT * FROM passwords WHERE id = ?", (id,))
-    details = cursor.fetchone()
-    conn.close()
-    
-    if details:
-        decrypted_password = f.decrypt(details[3].encode()).decode()
-        return {
-            "id": details[0],
-            "title": details[1],
-            "username": details[2],
-            "password": decrypted_password,
-            "recovery_codes": details[4],
-            "created_at": details[5]
-        }
-    return None
-
-def update_password(id, new_title, new_username, new_password, new_recovery_codes=None):
-    """Updates an existing password entry in the database."""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    encrypted_password = f.encrypt(new_password.encode()).decode()
-    
-    cursor.execute("""
-        UPDATE passwords 
-        SET title = ?, username = ?, password = ?, recovery_codes = ?
-        WHERE id = ?
-    """, (new_title, new_username, encrypted_password, new_recovery_codes, id))
-    
-    conn.commit()
-    conn.close()
-    return True
-
-def migrate_up(data):
-    """Migrates passwords from a JSON file into the database."""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    
-    cursor.execute("BEGIN TRANSACTION")
-    try:
-        for item in data:
-            encrypted_password = f.encrypt(item['password'].encode()).decode()
-            cursor.execute("""
-                INSERT INTO passwords (title, username, password, recovery_codes, created_at)
-                VALUES (?, ?, ?, ?, ?)
-            """, (item['title'], item['username'], encrypted_password, item['recovery_codes'], datetime.now().isoformat()))
-        conn.commit()
-        return "Migration successful!"
-    except Exception as e:
-        conn.rollback()
-        return f"Migration failed: {e}"
-    finally:
-        conn.close()
-
-def migrate_down():
-    """Deletes all passwords from the database."""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute("DELETE FROM passwords")
-    conn.commit()
-    conn.close()
-    return "All passwords cleared from DB."
-
-def export_passwords():
-    """Exports all passwords to a JSON file."""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute("SELECT * FROM passwords")
-    records = cursor.fetchall()
-    conn.close()
-    
-    exported_data = []
-    for record in records:
-        decrypted_password = f.decrypt(record[3].encode()).decode()
-        exported_data.append({
-            "id": record[0],
-            "title": record[1],
-            "username": record[2],
-            "password": decrypted_password,
-            "recovery_codes": record[4],
-            "created_at": record[5]
-        })
-    
-    with open("Exported.json", "w") as json_file:
-        json.dump(exported_data, json_file, indent=4)
-        
-    return f"Passwords exported to {os.getcwd()}/Exported.json"
-
-# --- Color Class for Improved Readability ---
-class Color:
-    """ANSI escape codes for console text colors."""
-    PURPLE = '\033[95m'
-    CYAN = '\033[96m'
-    DARKCYAN = '\033[36m'
-    BLUE = '\033[94m'
-    GREEN = '\033[92m'
-    YELLOW = '\033[93m'
-    RED = '\033[91m'
-    BOLD = '\033[1m'
-    UNDERLINE = '\033[4m'
-    END = '\033[0m'
+from database import (
+    DB_FILE,
+    Color,
+    create_tables,
+    delete_password_entry,
+    export_passwords,
+    generate_secure_password,
+    get_password_details,
+    list_passwords,
+    main,
+    migrate_down,
+    migrate_up,
+    store_password,
+    update_password,
+)
 
 # --- Main CLI Logic ---
 def main():

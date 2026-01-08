@@ -15,12 +15,17 @@ from database import (
     store_password, update_password, delete_password_entry,
     export_passwords, DB_FILE
 )
-from encryption import generate_secure_password, initialize_vault
+from encryption import (
+    generate_secure_password, initialize_vault, 
+    lock_vault, is_locked, relock_and_unlock
+)
 
 # Security features
 from pm_core.clipboard import copy_to_clipboard
 from pm_core.export_import import export_encrypted
 from pm_core.rotation import rotate_master_password
+from pm_core.session_lock import SessionLock
+from pm_core.config import DEFAULTS
 
 
 # =========================
@@ -80,6 +85,13 @@ class PasswordManagerApp:
         # Sorting state
         self._sort_state = {"id": False, "title": False, "username": False}
 
+        # Session lock (auto-lock on idle)
+        self.session_lock = SessionLock(
+            root, 
+            timeout_minutes=DEFAULTS.session_lock.idle_minutes,
+            on_lock=self._handle_idle_lock
+        )
+
         # Build UI
         self._build_menu()
         self._build_searchbar()
@@ -111,6 +123,10 @@ class PasswordManagerApp:
 
         # Security menu
         security_menu = tk.Menu(menubar, tearoff=0)
+        security_menu.add_command(
+            label="Lock Vault",
+            command=self.lock_vault_action
+        )
         security_menu.add_command(
             label="Change Master Password",
             command=self.change_master_password_action
@@ -182,6 +198,10 @@ class PasswordManagerApp:
         bar = ttk.Frame(self.root, padding=(10, 6))
         bar.pack(fill=tk.X)
         ttk.Label(bar, textvariable=self.status_var, anchor="w").pack(side=tk.LEFT)
+        
+        # Lock button on the right
+        self.lock_button = ttk.Button(bar, text="Lock", command=self.lock_vault_action, width=8)
+        self.lock_button.pack(side=tk.RIGHT, padx=4)
 
     def _bind_shortcuts(self):
         self.root.bind_all("<Control-n>", lambda e: self.store_password_dialog())
@@ -214,6 +234,20 @@ class PasswordManagerApp:
         self.status_var.set(msg)
         self.root.update_idletasks()
 
+    def _handle_idle_lock(self):
+        """Called by SessionLock when idle timeout expires."""
+        if is_locked():
+            return  # already locked
+        lock_vault()
+        self.set_status("Vault locked (idle timeout)")
+        self.load_passwords()  # this will fail and show error, or we catch it
+        messagebox.showwarning(
+            "Idle Lock",
+            f"Vault locked after {DEFAULTS.session_lock.idle_minutes} minutes of inactivity.\n\n"
+            "You will be prompted to unlock when you next access passwords.",
+            parent=self.root
+        )
+
     def show_toast(self, title: str, message: str, duration_ms: int = 2000):
         try:
             ToastNotification(
@@ -240,16 +274,28 @@ class PasswordManagerApp:
         for item in self.tree.get_children():
             self.tree.delete(item)
 
-        rows = list_passwords()
-        if q:
-            rows = [r for r in rows if q in str(r[1]).lower() or q in str(r[2]).lower()]
+        try:
+            rows = list_passwords()
+            if q:
+                rows = [r for r in rows if q in str(r[1]).lower() or q in str(r[2]).lower()]
 
-        for i, pwd in enumerate(rows):
-            tag = "odd" if i % 2 else "even"
-            self.tree.insert("", tk.END, values=pwd, tags=(tag,))
+            for i, pwd in enumerate(rows):
+                tag = "odd" if i % 2 else "even"
+                self.tree.insert("", tk.END, values=pwd, tags=(tag,))
 
-        self.on_tree_select()
-        self.set_status(f"{len(rows)} item(s)")
+            self.on_tree_select()
+            self.set_status(f"{len(rows)} item(s)")
+        except RuntimeError as e:
+            # Vault is locked; prompt to unlock
+            if "locked" in str(e).lower():
+                try:
+                    relock_and_unlock(self.root)
+                    self.load_passwords()  # retry after unlock
+                except Exception:
+                    self.set_status("Unlock failed; vault remains locked")
+                    messagebox.showerror("Unlock Failed", "Could not unlock vault.", parent=self.root)
+            else:
+                raise
 
     def sort_by(self, colname: str, idx: int):
         self._sort_state[colname] = not self._sort_state[colname]
@@ -475,6 +521,13 @@ class PasswordManagerApp:
     # =========================
     #     SECURITY ACTIONS
     # =========================
+    def lock_vault_action(self):
+        """Manually lock the vault."""
+        lock_vault()
+        self.set_status("Vault locked")
+        self.load_passwords()
+        messagebox.showinfo("Vault Locked", "Your vault is now locked. Unlock to access your passwords.", parent=self.root)
+
     def change_master_password_action(self):
         old_pw = simpledialog.askstring("Change Master Password", "Enter current master password:", show="*")
         if not old_pw:
@@ -491,7 +544,7 @@ class PasswordManagerApp:
                 old_password=old_pw,
                 new_password=new1,
                 table_name="passwords",
-                encrypted_fields=("password",),  # extend when encrypting more columns
+                encrypted_fields=("password", "recovery_codes"),
                 id_column="id",
             )
             messagebox.showinfo("Change Master Password", f"Re-encrypted {updated} row(s) under the new master password.", parent=self.root)
@@ -582,7 +635,7 @@ if __name__ == "__main__":
     # Apply global fonts (Windows prefers Inter if installed)
     apply_app_fonts()
 
-     # 🔧 Ensure the unlock dialog is always visible
+    # 🔧 Ensure the unlock dialog is always visible
     root.withdraw()                 # hide main window
     root.update_idletasks()
     try:
@@ -595,4 +648,11 @@ if __name__ == "__main__":
 
     # Start UI
     app = PasswordManagerApp(root)
+    
+    # Register cleanup on exit
+    def on_exit():
+        lock_vault()  # clear key from memory before shutdown
+        root.destroy()
+    
+    root.protocol("WM_DELETE_WINDOW", on_exit)
     root.mainloop()

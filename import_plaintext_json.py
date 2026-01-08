@@ -23,16 +23,18 @@ def main():
     data = json.load(open(args.json, "r", encoding="utf-8"))
     conn = sqlite3.connect(args.db)
     cur = conn.cursor()
-    cur.execute("""
+    cur.execute(
+        """
         CREATE TABLE IF NOT EXISTS passwords (
             id INTEGER PRIMARY KEY,
             title TEXT NOT NULL,
             username TEXT,
-            password TEXT NOT NULL,
-            recovery_codes TEXT,
+            password BLOB NOT NULL,
+            recovery_codes BLOB,
             created_at TEXT NOT NULL
         )
-    """)
+        """
+    )
     conn.commit()
 
     if args.wipe:
@@ -41,10 +43,11 @@ def main():
 
     inserted = 0
     for rec in data:
-        token = vc.encrypt_text(rec["password"])  # bytes (Fernet token)
+        token_pw = vc.encrypt_text(rec["password"])
+        token_codes = vc.encrypt_text(rec["recovery_codes"]) if rec.get("recovery_codes") else None
         cur.execute(
             "INSERT INTO passwords (title, username, password, recovery_codes, created_at) VALUES (?,?,?,?,?)",
-            (rec["title"], rec["username"], token, rec["recovery_codes"], rec["created_at"]),
+            (rec["title"], rec["username"], token_pw, token_codes, rec["created_at"]),
         )
         inserted += 1
     conn.commit()
