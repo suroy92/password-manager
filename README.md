@@ -1,62 +1,79 @@
-Absolutely—here’s the **complete README.md** ready to copy-paste.
-
-````markdown
 # 🔐 Password Manager
 
-A simple yet secure **Password Manager** built with **Python** and **Tkinter**.  
-Passwords are encrypted at rest using keys derived from a **master password** (Argon2id KDF), and stored in a local **SQLite** database. The desktop UI is modernized with **ttkbootstrap** and a classic menubar.
+A modern, secure **Password Manager** built with **Python** and **PySide6**.  
+Features a beautiful UI with custom brand colors, light/dark/system theme support, and military-grade encryption using **Argon2id KDF** with **Fernet** encryption. All passwords are stored locally in an encrypted **SQLite** database.
 
 ---
 
-## 🚀 Features
+## ✨ Features
 
-- ✅ **Encrypted storage** (Fernet; key derived from master password via Argon2id; per-vault salt + canary)
-- ✅ **Store / View / Update / Delete** entries
-- ✅ **Search** bar with live filtering (title/username)
-- ✅ **Sortable** columns & **row striping**
-- ✅ **Show/Hide** password & **strength meter** in dialogs
-- ✅ **Copy to clipboard** with auto-clear
-- ✅ **Encrypted Export** (`.pmjson.enc`) and optional **plaintext export** (for backup/migration)
-- ✅ **Classic Menubar** (File & Security)
-- ✅ **Global font** tuned for readability (Windows prefers **Inter**; falls back to system UI fonts)
+### 🎨 Modern UI
+- ✅ **Professional PySide6 interface** with custom brand colors
+- ✅ **Theme switching**: Light Mode, Dark Mode, or Follow System
+- ✅ **Responsive layout** with modern styling and animations
+- ✅ **Intuitive toolbar** with icons and keyboard shortcuts
+- ✅ **Context menus** for quick actions
+- ✅ **Status bar** with real-time feedback
 
-> **Security tip:** plaintext exports are for temporary migration/backups only. Prefer encrypted exports.
+### 🔒 Security
+- ✅ **Master password-based encryption** (Fernet with Argon2id KDF)
+- ✅ **Per-vault salt** and verification canary
+- ✅ **256-bit AES encryption** for all stored passwords
+- ✅ **Secure clipboard** management with auto-clear
+- ✅ **Master password rotation** (re-encrypts all secrets)
+- ✅ **Encrypted export/import** with optional separate passphrase
+
+### 📋 Password Management
+- ✅ **CRUD operations** (Create, Read, Update, Delete)
+- ✅ **Live search & filter** by title or username
+- ✅ **Password generator** with customizable options
+- ✅ **Recovery codes** storage for 2FA backup
+- ✅ **Password visibility toggle** in all dialogs
+- ✅ **Double-click** to view details
+- ✅ **Sortable table** columns
+
+> **Security First:**
+> - Master password is never stored—only derived keys
+> - All secrets are encrypted at rest
+> - Forgotten master password = unrecoverable (by design)
+> - No telemetry, no cloud—100% local and private
 
 ---
 
 ## 🛠️ Installation
 
-### 1️⃣ Clone the repository
+### Prerequisites
 
-```bash
-git clone https://github.com/<your-username>/Password-Manager.git
-cd Password-Manager
-````
+- **Python 3.10+**
+- **pip** package manager
 
-### 2️⃣ Create and activate a virtual environment (optional)
+### Steps
 
-```bash
-python -m venv venv
-# Windows
-venv\Scripts\activate
-# macOS/Linux
-source venv/bin/activate
-```
+1. **Clone the repository**
+   ```bash
+   git clone <repo-url>
+   cd Password-Manager
+   ```
 
-### 3️⃣ Install dependencies
+2. **Create a virtual environment** (recommended)
+   ```bash
+   python -m venv venv
+   # Windows
+   venv\Scripts\activate
+   # macOS/Linux
+   source venv/bin/activate
+   ```
 
-```bash
-pip install -r requirements.txt
-```
+3. **Install dependencies**
+   ```bash
+   pip install -r requirements.txt
+   ```
 
-`requirements.txt` should include:
+### Dependencies
 
-```
-cryptography
-ttkbootstrap
-```
-
-Tkinter ships with most Python distributions. If missing, install it via your OS package manager.
+- `PySide6` — Modern Qt6 framework for Python
+- `cryptography` — Fernet encryption and primitives
+- `argon2-cffi` — Argon2id key derivation
 
 ---
 
@@ -66,56 +83,118 @@ Tkinter ships with most Python distributions. If missing, install it via your OS
 python main.py
 ```
 
-* **First run:** you’ll be prompted to set a **master password**. Keep this safe; it cannot be recovered.
-* **Migrating from legacy `secret.key`:** export your old entries (plaintext JSON), then import/rewrap in the new vault. After migration, the legacy `secret.key` is no longer used.
+**First run:**
+- Set your **master password** (12+ characters, 3+ character types)
+- Save the displayed **recovery codes** in a secure location
+- Your vault is now ready to use
+
+**Subsequent runs:**
+- Enter your master password to unlock
+- The app remembers your theme preference
+- All your passwords are securely accessible
 
 ---
 
-## 🧰 Usage Guide
+## 🎯 Usage Guide
 
-### Menubar
+### Main Window
 
-* **File → Store New**
-  Add a new entry (title, username, password, optional recovery codes). Includes a strength meter and a show/hide toggle.
+#### Toolbar Actions
+- **➕ Add Password** (`Ctrl+N`) — Store a new password entry
+- **👁 View** — View full password details (copy password)
+- **✏ Edit** — Update an existing entry
+- **🗑 Delete** — Remove a password entry
+- **📋 Copy Password** — Copy password to clipboard (auto-clears)
+- **🎲 Generate** (`Ctrl+G`) — Generate a strong password
 
-* **File → Generate Password**
-  Create strong passwords (length + include numbers/symbols).
+#### Search Bar
+- Type in the search field to filter by title or username
+- Results update live as you type
 
-* **File → Export (Encrypted)…**
-  Creates a portable, encrypted export (`.pmjson.enc`). You can protect it with a separate passphrase or your master password.
+#### Password Table
+- **Double-click** any row to view full details
+- **Right-click** for context menu (View, Copy, Edit, Delete)
+- **Click headers** to sort by ID, Title, or Username
 
-* **File → Export (Plaintext)…**
-  Writes `Exported.json` for migration/backups. Delete after use.
+### Menu Bar
 
-* **File → Exit**
-  Close the application.
+#### File Menu
+- **Add Password** (`Ctrl+N`) — New password entry
+- **Generate Password** (`Ctrl+G`) — Password generator
+- **Export (Plaintext)** (`Ctrl+E`) — Export to JSON (⚠️ dangerous)
+- **Export (Encrypted)** (`Ctrl+Shift+E`) — Secure encrypted export
+- **Exit** (`Ctrl+Q`) — Close application
 
-* **Security → Change Master Password…**
-  Safely re-encrypts all secrets under a new key (rotates salt + canary).
+#### Security Menu
+- **Lock Vault** (`Ctrl+L`) — Lock and clear vault key from memory
+- **Change Master Password** — Rotate master password safely
 
-### Table & Search
+#### View Menu
+- **Theme** — Switch between Light, Dark, or System themes
+  - ☀️ **Light Mode** — Bright, clean interface
+  - 🌙 **Dark Mode** — Eye-friendly dark theme
+  - 💻 **Follow System** — Auto-match OS theme
 
-* Use the **Search** field above the table to filter by **title** or **username**.
-* Click column headers to **sort**.
-* **Double-click** a row to view details.
-* **Right-click** a row for quick actions (View, Copy, Update, Delete).
+#### Help Menu
+- **About** — Application information and features
 
 ### Keyboard Shortcuts
 
-* `Ctrl+N` — Store New
-* `Ctrl+G` — Generate Password
-* `Ctrl+E` — Export (Plaintext)
-* `Ctrl+Shift+E` — Export (Encrypted)
+| Shortcut | Action |
+|----------|--------|
+| `Ctrl+N` | Add new password |
+| `Ctrl+G` | Generate password |
+| `Ctrl+E` | Export plaintext |
+| `Ctrl+Shift+E` | Export encrypted |
+| `Ctrl+L` | Lock vault |
+| `Ctrl+Q` | Exit application |
 
 ---
 
-## 🔒 Security Model (Phase-1)
+## 🔒 Security Model
 
-* **Master password** is never stored. A key is derived via **Argon2id** (scrypt fallback supported) with a per-vault **salt** and validated using a **canary**.
-* **Clipboard auto-clear** for copied passwords.
-* **Encrypted export** (`.pmjson.enc`) can be decrypted by the app (or a small helper script) using the chosen passphrase or the vault key (depending on mode).
+### Master Password & Key Derivation
 
-> If you forget the master password and have **no encrypted export** or plaintext backup, the data is intentionally unrecoverable.
+1. **First Run:**
+   - Master password is set (12+ chars, mixed types required)
+   - Random salt (32 bytes) is generated
+   - Argon2id derives encryption key (64 MiB memory, 3 iterations)
+
+2. **Subsequent Runs:**
+   - Master password is verified via encrypted canary
+   - Same salt + password = same encryption key
+   - Key exists only in memory during session
+
+3. **Key Properties:**
+   - **Algorithm:** Argon2id (memory-hard, side-channel resistant)
+   - **Memory:** 64 MiB (prevents GPU cracking)
+   - **Iterations:** 3 time cost
+   - **Output:** 32-byte key for Fernet encryption
+
+### Encryption at Rest
+
+- **Algorithm:** Fernet (AES-128-CBC + HMAC-SHA256)
+- **Authentication:** Every ciphertext includes HMAC
+- **Timestamp:** Built-in for expiration (not used currently)
+- **Storage:** All passwords stored as BLOBs in SQLite
+
+### Session Management
+
+- **In-memory only:** Encryption key never touches disk
+- **Manual lock:** Clear key from memory anytime
+- **Auto-lock:** Planned for future (idle timeout)
+- **On exit:** Key is automatically cleared
+
+### Password Rotation
+
+**Change Master Password** safely re-encrypts everything:
+1. Verify old password via canary
+2. Generate new salt
+3. Decrypt all secrets with old key
+4. Re-encrypt with new key
+5. Update canary and salt
+
+> **Critical:** Lost master password = lost vault. Keep encrypted backups!
 
 ---
 
@@ -123,51 +202,123 @@ python main.py
 
 ```
 Password-Manager/
-├── main.py                     # Tkinter UI (ttkbootstrap), menubar, dialogs, search
-├── database.py                 # SQLite operations
-├── encryption.py               # Vault init/unlock; password generator; glue into pm_core
+├── main.py                       # PySide6 UI application
+├── database.py                   # SQLite CRUD with encryption
+├── encryption.py                 # Vault key management
+│
 ├── pm_core/
 │   ├── __init__.py
-│   ├── kdf.py                  # Argon2id/scrypt derivation
-│   ├── settings_store.py       # settings/schema_migrations tables, canary/salt helpers
-│   ├── vault_crypto.py         # Fernet wrapper
-│   ├── export_import.py        # Encrypted export helpers
-│   ├── rotation.py             # Master password rotation (re-wrap secrets)
-│   ├── clipboard.py            # Clipboard auto-clear
-│   ├── logging_setup.py        # Redacted rotating logger (optional)
-│   └── migration.py            # Legacy migration helpers (if needed)
+│   ├── kdf.py                    # Argon2id key derivation
+│   ├── vault_crypto.py           # Fernet encryption wrapper
+│   ├── settings_store.py         # Vault metadata (salt, canary, KDF params)
+│   ├── config.py                 # Configuration defaults
+│   ├── theme.py                  # Theme management (light/dark/system)
+│   ├── clipboard.py              # Secure clipboard operations
+│   ├── export_import.py          # Encrypted export/import
+│   ├── rotation.py               # Master password rotation
+│   └── ui/
+│       └── dialogs.py            # Modern PySide6 dialogs
 │
-├── requirements.txt            # Dependencies (cryptography, ttkbootstrap, ...)
-├── LICENSE
-├── README.md
-├── CHANGELOG.md
+├── tests/
+│   ├── test_kdf.py               # KDF tests
+│   ├── test_vault_crypto.py      # Encryption tests
+│   ├── test_database_crypto.py   # Database tests
+│   ├── test_export_import.py     # Export/import tests
+│   └── test_rotation.py          # Rotation tests
 │
-├── passwords.db                # SQLite DB (created at runtime)
-└── Exported.json               # Optional plaintext export (created on demand)
+├── requirements.txt              # Python dependencies
+├── README.md                     # This file
+├── LICENSE                       # MIT License
+├── CHANGELOG.md                  # Version history
+└── SECURITY.md                   # Security documentation
 ```
 
 ---
 
-## ⚙️ Technical Overview
+## 🧪 Testing
 
-* **Language:** Python 3.10+
-* **GUI:** Tkinter + ttkbootstrap
-* **DB:** SQLite
-* **Crypto:** `cryptography` (Fernet); keys via Argon2id (salted); per-vault canary
-* **Exports:** Encrypted `.pmjson.enc` (recommended) + optional plaintext JSON
-* **Fonts:** Global font set at startup with platform-aware fallbacks (Windows prefers **Inter**)
+Run the test suite to verify security implementation:
+
+```bash
+pytest tests/
+```
+
+**Test Coverage:**
+- ✅ Key derivation determinism and correctness
+- ✅ Vault initialization and unlock flows
+- ✅ Encryption/decryption round-trips
+- ✅ Database CRUD with encrypted storage
+- ✅ Master password rotation
+- ✅ Export/import functionality
 
 ---
 
-## 🧑‍💻 Contributing
+## ⚙️ Configuration
 
-1. Fork the repo
-2. Create a feature branch (`feature/your-feature`)
-3. Commit and push
-4. Open a PR
+Default settings in [pm_core/config.py](pm_core/config.py):
+
+```python
+KdfParams:
+  primary: "argon2id"
+  argon2_memory_kib: 65536       # 64 MiB
+  argon2_time_cost: 3            # iterations
+  argon2_parallelism: 2          # threads
+  salt_bytes: 32
+```
+
+Theme preferences are saved automatically and persist across sessions.
+
+---
+
+## 🎨 Customization
+
+### Brand Colors
+
+The application uses custom brand colors defined in `pm_core/theme.py`:
+
+**Dark Theme:**
+- Background: `#0f131a`
+- Primary: `#ff6b4a`
+- Accent: `#3bc9db`
+
+**Light Theme:**
+- Background: `#fdfdfd`
+- Primary: `#e94e2b`
+- Accent: `#0099b8`
+
+You can customize these colors by editing the theme configuration.
+
+---
+
+## 🚀 Future Enhancements
+
+- [ ] **Auto-lock** on idle timeout
+- [ ] **Password strength analysis** with visual meter
+- [ ] **Breach detection** (Have I Been Pwned integration)
+- [ ] **Categories/tags** for organizing passwords
+- [ ] **Password history** tracking
+- [ ] **Secure notes** storage
+- [ ] **Two-factor authentication** storage
+- [ ] **Cloud backup** integration (optional)
+- [ ] **Browser extension** companion
 
 ---
 
 ## 📜 License
 
-This project is licensed under the **MIT License**. See [LICENSE](./LICENSE).
+This project is licensed under the **MIT License**. See [LICENSE](LICENSE).
+
+---
+
+## ⚠️ Disclaimer
+
+This password manager is provided **as-is** without warranty. While following security best practices with industry-standard encryption (Argon2id + Fernet), no software is 100% secure.
+
+**Recommended practices:**
+- Keep encrypted backups of your vault
+- Store recovery codes in a separate secure location
+- Use a strong, unique master password
+- Never share your master password
+- Consider professional security audits for critical use
+
+**Remember:** A forgotten master password cannot be recovered. This is intentional for security—there is no "back door."

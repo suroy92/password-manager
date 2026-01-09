@@ -1,3 +1,4 @@
+# Python
 __pycache__/
 *.py[cod]
 *.pyo
@@ -7,29 +8,115 @@ __pycache__/
 *.egg-info/
 dist/
 build/
+*.whl
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Virtual Environments
 env/
 venv/
 .venv/
 ENV/
-*.log
-*.pyc
+env.bak/
+venv.bak/
+
+# Testing
 .pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.nox/
+*.cover
+.hypothesis/
+
+# Type Checking & Linting
 .mypy_cache/
+.dmypy.json
+dmypy.json
 .ruff_cache/
+.pytype/
 
+# Logs
+*.log
+logs/
+
+# Database & Sensitive Files
 passwords.db
+passwords.db.lock
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
 secret.key
-Exported.json
+*.key
+*.pem
 
+# Exports & Backups
+Exported.json
+*.enc
+*.pmjson.enc
+*.backup
+backup/
+exports/
+
+# OS Files
 .DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
 Thumbs.db
 desktop.ini
+$RECYCLE.BIN/
 
+# IDE & Editor Files
 .vscode/
 .idea/
 *.code-workspace
+*.sublime-project
+*.sublime-workspace
+.vs/
+*.swp
+*.swo
+*~
+.project
+.pydevproject
+.settings/
 
+# Temporary Files
 *.bak
 *.tmp
-*.swp
+*.temp
 *.old
+*.orig
+.cache/
+
+# Distribution / Packaging
+*.spec
+*.manifest
+*.mo
+*.pot
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# Environment Variables
+.env
+.env.local
+.env.*.local
+
+# PyInstaller
+*.manifest
+*.spec
+
+# Qt Settings (from PySide6)
+*.ini
+!requirements.txt
+
+# macOS
+*.app
+
+# Windows
+*.exe
+*.msi

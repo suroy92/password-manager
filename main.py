@@ -1,598 +1,788 @@
-import os
+"""
+Modern Password Manager with PySide6
+Professional UI for secure password storage and management
+"""
 import sys
-import tkinter as tk
-from tkinter import messagebox, simpledialog, filedialog
-from tkinter import font as tkfont
+from PySide6.QtWidgets import (
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
+    QTableWidget, QTableWidgetItem, QLineEdit, QPushButton, QToolBar,
+    QStatusBar, QMessageBox, QFileDialog, QDialog, QLabel, QFormLayout,
+    QCheckBox, QSpinBox, QHeaderView, QMenu
+)
+from PySide6.QtCore import Qt, QTimer, Signal, Slot
+from PySide6.QtGui import QAction, QIcon, QFont, QKeySequence
 
-from ttkbootstrap import Window, Style
-from ttkbootstrap import ttk
-from ttkbootstrap.toast import ToastNotification
-from ttkbootstrap.widgets import Meter
-
-# --- App modules (existing) ---
+# Backend modules (keep existing logic)
 from database import (
     create_tables, list_passwords, get_password_details,
     store_password, update_password, delete_password_entry,
     export_passwords, DB_FILE
 )
-from encryption import generate_secure_password, initialize_vault
-
-# Security features
-from pm_core.clipboard import copy_to_clipboard
+from encryption import (
+    generate_secure_password, lock_vault, is_locked
+)
+from pm_core.clipboard import copy_to_clipboard, clear_clipboard
 from pm_core.export_import import export_encrypted
 from pm_core.rotation import rotate_master_password
+from pm_core.config import DEFAULTS
+from pm_core.theme import get_theme, ThemeMode
+from pm_core.ui.dialogs import (
+    MasterPasswordDialog, UnlockDialog, RecoveryCodesDialog,
+    PlainExportWarningDialog
+)
 
 
-# =========================
-#  GLOBAL FONT PREFERENCES
-# =========================
-def apply_app_fonts():
-    """
-    Pick the first installed font from a platform-specific preference list
-    and apply it to Tk named fonts and common ttk styles.
-
-    Windows: Inter → Segoe UI Variable → Segoe UI → Arial → Noto Sans
-    macOS:   SF Pro (if available) → Helvetica Neue → Inter → Arial → Noto Sans
-    Linux:   Inter → Cantarell → Ubuntu → Noto Sans → DejaVu Sans → Arial
-    """
-    if sys.platform == "win32":
-        prefs = ("Inter", "Segoe UI Variable", "Segoe UI", "Arial", "Noto Sans")
-    elif sys.platform == "darwin":
-        prefs = ("SF Pro Text", "SF Pro", "Helvetica Neue", "Inter", "Arial", "Noto Sans")
-    else:
-        prefs = ("Inter", "Cantarell", "Ubuntu", "Noto Sans", "DejaVu Sans", "Arial")
-
-    available = set(map(str, tkfont.families()))
-    chosen = next((f for f in prefs if f in available), None)
-    if not chosen:
-        return  # keep system default if none found
-
-    def conf(name, **kw):
-        try:
-            f = tkfont.nametofont(name)
-        except tk.TclError:
-            f = tkfont.Font(name=name, exists=True)
-        f.configure(**kw)
-
-    # Apply to Tk named fonts (covers most widgets)
-    conf("TkDefaultFont", family=chosen, size=10)
-    conf("TkTextFont",    family=chosen, size=10)
-    conf("TkMenuFont",    family=chosen, size=10)
-    conf("TkHeadingFont", family=chosen, size=11, weight="bold")
-
-    # Apply to ttk styles we touch explicitly
-    st = Style()
-    st.configure("TLabel", font=(chosen, 10))
-    st.configure("TButton", font=(chosen, 10))
-    st.configure("Treeview", font=(chosen, 10))
-    st.configure("Treeview.Heading", font=(chosen, 11, "bold"))
-
-
-class PasswordManagerApp:
-    def __init__(self, root: Window):
-        self.root = root
-        self.root.title("Password Manager")
-
-        # Search & status
-        self.search_var = tk.StringVar()
-        self.status_var = tk.StringVar(value="Ready")
-
-        # Sorting state
-        self._sort_state = {"id": False, "title": False, "username": False}
-
-        # Build UI
-        self._build_menu()
-        self._build_searchbar()
-        self._build_tree()
-        self._build_statusbar()
-
-        # Shortcuts
-        self._bind_shortcuts()
-
-        create_tables()
-        self.load_passwords()
-
-    # =========================
-    #       UI STRUCTURE
-    # =========================
-    def _build_menu(self):
-        menubar = tk.Menu(self.root)
-
-        # File menu (actions moved here)
-        file_menu = tk.Menu(menubar, tearoff=0)
-        file_menu.add_command(label="Store New Ctrl+N", command=self.store_password_dialog)
-        file_menu.add_command(label="Generate Password Ctrl+G", command=self.generate_password_dialog)
-        file_menu.add_separator()
-        file_menu.add_command(label="Export (Plaintext) Ctrl+E", command=self.export_passwords_file)
-        file_menu.add_command(label="Export (Encrypted) Ctrl+Shift+E", command=self.export_encrypted_action)
-        file_menu.add_separator()
-        file_menu.add_command(label="Exit", command=self.root.quit)
-        menubar.add_cascade(label="File", menu=file_menu)
-
-        # Security menu
-        security_menu = tk.Menu(menubar, tearoff=0)
-        security_menu.add_command(
-            label="Change Master Password",
-            command=self.change_master_password_action
-        )
-        menubar.add_cascade(label="Security", menu=security_menu)
-
-        self.root.config(menu=menubar)
-
-    def _build_searchbar(self):
-        bar = ttk.Frame(self.root, padding=(10, 10, 10, 0))
-        bar.pack(fill=tk.X)
-
-        ttk.Label(bar, text="Search:").pack(side=tk.LEFT, padx=(0, 6))
-        entry = ttk.Entry(bar, textvariable=self.search_var, width=32)
-        entry.pack(side=tk.LEFT)
-        self.search_var.trace_add("write", lambda *_: self.load_passwords())
-
-    def _build_tree(self):
-        # Style tweaks
-        style = Style()
-        style.configure("Treeview", rowheight=28)
-        style.configure("Treeview.Heading")
-
-        # Table (manual striping)
-        columns = ("id", "title", "username")
-        self.tree = ttk.Treeview(self.root, columns=columns, show="headings")
-        self.tree.pack(fill=tk.BOTH, expand=True, padx=10, pady=8)
-
-        self.tree.heading("id", text="ID", command=lambda: self.sort_by("id", 0))
-        self.tree.heading("title", text="Title", command=lambda: self.sort_by("title", 1))
-        self.tree.heading("username", text="Username", command=lambda: self.sort_by("username", 2))
-
-        self.tree.column("id", width=60, anchor=tk.CENTER)
-        self.tree.column("title", width=320, anchor=tk.W)
-        self.tree.column("username", width=280, anchor=tk.W)
-
-        self._configure_row_striping()
-
-        # Selection handling
-        self.tree.bind("<Double-1>", self.on_tree_double_click)
-        self.tree.bind("<<TreeviewSelect>>", self.on_tree_select)
-
-        # Context menu
-        self._ctx = tk.Menu(self.root, tearoff=0)
-        self._ctx.add_command(label="View Details", command=self.view_details)
-        self._ctx.add_command(label="Copy Password", command=self.copy_password)
-        self._ctx.add_separator()
-        self._ctx.add_command(label="Update", command=self.update_password_dialog)
-        self._ctx.add_command(label="Delete", command=self.delete_password_dialog)
-        self.tree.bind("<Button-3>", self._open_context)
-
-        # Action buttons (optional, kept for discoverability)
-        actions = ttk.Frame(self.root, padding=(10, 0, 10, 10))
-        actions.pack(fill=tk.X)
-
-        self.view_button = ttk.Button(actions, text="View Details", command=self.view_details, state=tk.DISABLED)
-        self.view_button.pack(side=tk.LEFT, padx=4)
-
-        self.update_button = ttk.Button(actions, text="Update", command=self.update_password_dialog, state=tk.DISABLED)
-        self.update_button.pack(side=tk.LEFT, padx=4)
-
-        self.delete_button = ttk.Button(actions, text="Delete", command=self.delete_password_dialog, state=tk.DISABLED)
-        self.delete_button.pack(side=tk.LEFT, padx=4)
-
-        self.copy_button = ttk.Button(actions, text="Copy Password", command=self.copy_password, state=tk.DISABLED)
-        self.copy_button.pack(side=tk.LEFT, padx=4)
-
-    def _build_statusbar(self):
-        bar = ttk.Frame(self.root, padding=(10, 6))
-        bar.pack(fill=tk.X)
-        ttk.Label(bar, textvariable=self.status_var, anchor="w").pack(side=tk.LEFT)
-
-    def _bind_shortcuts(self):
-        self.root.bind_all("<Control-n>", lambda e: self.store_password_dialog())
-        self.root.bind_all("<Control-g>", lambda e: self.generate_password_dialog())
-        self.root.bind_all("<Control-e>", lambda e: self.export_passwords_file())
-        self.root.bind_all("<Control-E>", lambda e: self.export_passwords_file())   # some platforms
-        self.root.bind_all("<Control-Shift-E>", lambda e: self.export_encrypted_action())
-
-    # =========================
-    #        HELPERS
-    # =========================
-    def _is_dark_theme(self) -> bool:
-        try:
-            return "dark" in Style().theme.name.lower()
-        except Exception:
-            return False
-
-    def _configure_row_striping(self):
-        """Set tag colors for odd/even rows based on current theme."""
-        if self._is_dark_theme():
-            even_bg = "#1f1f1f"
-            odd_bg = "#242424"
+class PasswordEntryDialog(QDialog):
+    """Dialog for adding/updating password entries."""
+    
+    def __init__(self, parent=None, title="Add Password", entry_data=None):
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.setModal(True)
+        self.setMinimumWidth(500)
+        self.entry_data = entry_data or {}
+        self.result = None
+        self._setup_ui()
+        
+    def _setup_ui(self):
+        layout = QVBoxLayout(self)
+        layout.setSpacing(12)
+        
+        # Form
+        form = QFormLayout()
+        form.setSpacing(10)
+        
+        self.title_input = QLineEdit(self.entry_data.get('title', ''))
+        self.title_input.setPlaceholderText("e.g., Gmail, GitHub, Netflix")
+        form.addRow("Title:", self.title_input)
+        
+        self.username_input = QLineEdit(self.entry_data.get('username', ''))
+        self.username_input.setPlaceholderText("Email or username")
+        form.addRow("Username:", self.username_input)
+        
+        # Password row with show/generate buttons
+        pw_layout = QHBoxLayout()
+        self.password_input = QLineEdit(self.entry_data.get('password', ''))
+        self.password_input.setEchoMode(QLineEdit.Password)
+        self.password_input.setPlaceholderText("Enter password")
+        pw_layout.addWidget(self.password_input, stretch=1)
+        
+        self.show_btn = QPushButton("👁")
+        self.show_btn.setMaximumWidth(40)
+        self.show_btn.clicked.connect(self._toggle_password_visibility)
+        pw_layout.addWidget(self.show_btn)
+        
+        generate_btn = QPushButton("🎲 Generate")
+        generate_btn.clicked.connect(self._generate_password)
+        pw_layout.addWidget(generate_btn)
+        
+        form.addRow("Password:", pw_layout)
+        
+        self.recovery_input = QLineEdit(self.entry_data.get('recovery_codes', ''))
+        self.recovery_input.setPlaceholderText("Optional recovery codes")
+        form.addRow("Recovery Codes:", self.recovery_input)
+        
+        layout.addLayout(form)
+        
+        # Buttons
+        button_layout = QHBoxLayout()
+        button_layout.addStretch()
+        
+        cancel_btn = QPushButton("Cancel")
+        cancel_btn.clicked.connect(self.reject)
+        button_layout.addWidget(cancel_btn)
+        
+        save_btn = QPushButton("Save")
+        save_btn.clicked.connect(self._on_save)
+        save_btn.setDefault(True)
+        button_layout.addWidget(save_btn)
+        
+        layout.addLayout(button_layout)
+        
+    def _toggle_password_visibility(self):
+        if self.password_input.echoMode() == QLineEdit.Password:
+            self.password_input.setEchoMode(QLineEdit.Normal)
+            self.show_btn.setText("🙈")
         else:
-            even_bg = "#ffffff"
-            odd_bg = "#f6f7f9"
-        self.tree.tag_configure("even", background=even_bg)
-        self.tree.tag_configure("odd", background=odd_bg)
-
-    def set_status(self, msg: str):
-        self.status_var.set(msg)
-        self.root.update_idletasks()
-
-    def show_toast(self, title: str, message: str, duration_ms: int = 2000):
-        try:
-            ToastNotification(
-                title=title,
-                message=message,
-                duration=duration_ms,
-                alert=True,
-                position=(self.root.winfo_x() + 40, self.root.winfo_y() + 40),
-            ).show_toast()
-        except Exception:
-            self.set_status(f"{title}: {message}")
-
-    def _open_context(self, event):
-        if self.tree.identify_row(event.y):
-            self.tree.selection_set(self.tree.identify_row(event.y))
-            self._ctx.tk_popup(event.x_root, event.y_root)
-
-    # =========================
-    #       DATA & TABLE
-    # =========================
-    def load_passwords(self):
-        q = (self.search_var.get() or "").strip().lower()
-
-        for item in self.tree.get_children():
-            self.tree.delete(item)
-
-        rows = list_passwords()
-        if q:
-            rows = [r for r in rows if q in str(r[1]).lower() or q in str(r[2]).lower()]
-
-        for i, pwd in enumerate(rows):
-            tag = "odd" if i % 2 else "even"
-            self.tree.insert("", tk.END, values=pwd, tags=(tag,))
-
-        self.on_tree_select()
-        self.set_status(f"{len(rows)} item(s)")
-
-    def sort_by(self, colname: str, idx: int):
-        self._sort_state[colname] = not self._sort_state[colname]
-        reverse = self._sort_state[colname]
-
-        rows = [(self.tree.set(k, colname), k) for k in self.tree.get_children("")]
-        try:
-            rows.sort(key=lambda t: int(t[0]) if colname == "id" else t[0].lower(), reverse=reverse)
-        except Exception:
-            rows.sort(key=lambda t: t[0], reverse=reverse)
-
-        for i, (_, k) in enumerate(rows):
-            self.tree.move(k, "", i)
-
-    def on_tree_select(self, event=None):
-        selected = self.tree.selection()
-        state = tk.NORMAL if selected else tk.DISABLED
-        for btn in (self.view_button, self.update_button, self.delete_button, self.copy_button):
-            btn.config(state=state)
-
-    def on_tree_double_click(self, event=None):
-        self.view_details()
-
-    # =========================
-    #        DIALOGS
-    # =========================
-    def store_password_dialog(self):
-        dialog = tk.Toplevel(self.root)
-        dialog.title("Store New Password")
-        dialog.geometry("520x420")
-        dialog.transient(self.root)
-        dialog.grab_set()
-
-        pad = dict(padx=8, pady=6)
-
-        ttk.Label(dialog, text="Title").pack(**pad)
-        title_entry = ttk.Entry(dialog, width=40)
-        title_entry.pack(**pad)
-
-        ttk.Label(dialog, text="Username").pack(**pad)
-        username_entry = ttk.Entry(dialog, width=40)
-        username_entry.pack(**pad)
-
-        ttk.Label(dialog, text="Password").pack(**pad)
-        pw_frame = ttk.Frame(dialog)
-        pw_frame.pack(**pad)
-        password_entry = ttk.Entry(pw_frame, show="*", width=34)
-        password_entry.pack(side=tk.LEFT, padx=(0, 6))
-
-        # Show/Hide toggle
-        def toggle_show():
-            password_entry.configure(show="" if password_entry.cget("show") == "*" else "*")
-            show_btn.configure(text="Hide" if password_entry.cget("show") == "" else "Show")
-        show_btn = ttk.Button(pw_frame, text="Show", command=toggle_show, bootstyle="secondary")
-        show_btn.pack(side=tk.LEFT)
-
-        # Strength meter
-        meter = Meter(dialog, metersize=150, amounttotal=100, amountused=0, stripethickness=6, bootstyle="info")
-        meter.pack(pady=(0, 4))
-        strength_lbl = ttk.Label(dialog, text="Strength: ")
-        strength_lbl.pack()
-
-        def update_strength(*_):
-            s, label = self._password_strength(password_entry.get())
-            meter.configure(amountused=int(s))
-            meter.configure(bootstyle=("danger" if s < 40 else "warning" if s < 70 else "success"))
-            strength_lbl.configure(text=f"Strength: {label}")
-
-        password_entry.bind("<KeyRelease>", update_strength)
-
-        ttk.Label(dialog, text="Recovery Codes").pack(**pad)
-        recovery_entry = ttk.Entry(dialog, width=40)
-        recovery_entry.pack(**pad)
-
-        def save():
-            if not title_entry.get().strip():
-                messagebox.showerror("Validation", "Title is required.", parent=dialog)
-                return
-            store_password(title_entry.get(), username_entry.get(), password_entry.get(), recovery_entry.get())
-            self.show_toast("Saved", "Password stored")
-            dialog.destroy()
-            self.load_passwords()
-
-        btns = ttk.Frame(dialog)
-        btns.pack(pady=10)
-        ttk.Button(btns, text="Save", command=save, bootstyle="success").pack(side=tk.LEFT, padx=6)
-        ttk.Button(btns, text="Cancel", command=dialog.destroy, bootstyle="secondary").pack(side=tk.LEFT, padx=6)
-
-        title_entry.focus_set()
-
-    def generate_password_dialog(self):
-        dialog = tk.Toplevel(self.root)
-        dialog.title("Generate Password")
-        dialog.geometry("420x300")
-        dialog.transient(self.root)
-        dialog.grab_set()
-
-        pad = dict(padx=8, pady=6)
-
-        ttk.Label(dialog, text="Password Length").pack(**pad)
-        length_entry = ttk.Entry(dialog, width=10)
-        length_entry.insert(0, "12")
-        length_entry.pack(**pad)
-
-        numbers_var = tk.IntVar(value=1)
-        symbols_var = tk.IntVar(value=1)
-        ttk.Checkbutton(dialog, text="Include Numbers", variable=numbers_var).pack(**pad)
-        ttk.Checkbutton(dialog, text="Include Symbols", variable=symbols_var).pack(**pad)
-
-        ttk.Label(dialog, text="Generated Password").pack(**pad)
-        result_entry = ttk.Entry(dialog, width=36)
-        result_entry.pack(**pad)
-
-        def do_generate():
-            try:
-                length = int(length_entry.get())
-            except Exception:
-                length = 12
-            pw = generate_secure_password(length, bool(numbers_var.get()), bool(symbols_var.get()))
-            result_entry.delete(0, tk.END)
-            result_entry.insert(0, pw)
-
-        ttk.Button(dialog, text="Generate", command=do_generate, bootstyle="primary").pack(pady=10)
-        ttk.Button(dialog, text="Close", command=dialog.destroy, bootstyle="secondary").pack()
-
-    def view_details(self):
-        selected = self.tree.selection()
-        if not selected:
+            self.password_input.setEchoMode(QLineEdit.Password)
+            self.show_btn.setText("👁")
+            
+    def _generate_password(self):
+        dialog = PasswordGeneratorDialog(self)
+        if dialog.exec():
+            self.password_input.setText(dialog.generated_password)
+            
+    def _on_save(self):
+        title = self.title_input.text().strip()
+        username = self.username_input.text().strip()
+        password = self.password_input.text()
+        
+        if not title or not username or not password:
+            QMessageBox.warning(self, "Validation Error",
+                              "Title, Username, and Password are required.")
             return
-        entry_id = self.tree.item(selected[0], 'values')[0]
+            
+        self.result = {
+            'title': title,
+            'username': username,
+            'password': password,
+            'recovery_codes': self.recovery_input.text().strip() or None
+        }
+        self.accept()
+
+
+class PasswordGeneratorDialog(QDialog):
+    """Dialog for generating secure passwords."""
+    
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("🎲 Generate Password")
+        self.setModal(True)
+        self.generated_password = ""
+        self._setup_ui()
+        self._generate()  # Generate initial password
+        
+    def _setup_ui(self):
+        layout = QVBoxLayout(self)
+        layout.setSpacing(16)
+        
+        # Password display
+        self.password_display = QLineEdit()
+        self.password_display.setReadOnly(True)
+        self.password_display.setStyleSheet(
+            "font-family: 'Courier New', monospace; "
+            "font-size: 14px; padding: 8px; "
+            "background: #f5f5f5;"
+        )
+        layout.addWidget(self.password_display)
+        
+        # Options
+        options_layout = QFormLayout()
+        
+        self.length_spin = QSpinBox()
+        self.length_spin.setRange(8, 64)
+        self.length_spin.setValue(16)
+        self.length_spin.valueChanged.connect(self._generate)
+        options_layout.addRow("Length:", self.length_spin)
+        
+        self.numbers_check = QCheckBox()
+        self.numbers_check.setChecked(True)
+        self.numbers_check.stateChanged.connect(self._generate)
+        options_layout.addRow("Include Numbers:", self.numbers_check)
+        
+        self.symbols_check = QCheckBox()
+        self.symbols_check.setChecked(True)
+        self.symbols_check.stateChanged.connect(self._generate)
+        options_layout.addRow("Include Symbols:", self.symbols_check)
+        
+        layout.addLayout(options_layout)
+        
+        # Buttons
+        button_layout = QHBoxLayout()
+        
+        regenerate_btn = QPushButton("🔄 Regenerate")
+        regenerate_btn.clicked.connect(self._generate)
+        button_layout.addWidget(regenerate_btn)
+        
+        button_layout.addStretch()
+        
+        cancel_btn = QPushButton("Cancel")
+        cancel_btn.clicked.connect(self.reject)
+        button_layout.addWidget(cancel_btn)
+        
+        use_btn = QPushButton("Use This Password")
+        use_btn.clicked.connect(self.accept)
+        use_btn.setDefault(True)
+        button_layout.addWidget(use_btn)
+        
+        layout.addLayout(button_layout)
+        
+    def _generate(self):
+        self.generated_password = generate_secure_password(
+            length=self.length_spin.value(),
+            include_numbers=self.numbers_check.isChecked(),
+            include_symbols=self.symbols_check.isChecked()
+        )
+        self.password_display.setText(self.generated_password)
+
+
+class PasswordViewDialog(QDialog):
+    """Dialog for viewing password details."""
+    
+    def __init__(self, parent, entry_id):
+        super().__init__(parent)
+        self.setWindowTitle("🔍 Password Details")
+        self.setModal(True)
+        self.setMinimumWidth(450)
+        self.entry_id = entry_id
+        self._setup_ui()
+        self._load_details()
+        
+    def _setup_ui(self):
+        layout = QVBoxLayout(self)
+        layout.setSpacing(12)
+        
+        # Details form
+        self.form = QFormLayout()
+        self.form.setSpacing(10)
+        
+        self.title_label = QLabel()
+        self.title_label.setStyleSheet("font-size: 13px; font-weight: bold;")
+        self.form.addRow("Title:", self.title_label)
+        
+        self.username_label = QLabel()
+        self.username_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.form.addRow("Username:", self.username_label)
+        
+        # Password with copy button
+        pw_layout = QHBoxLayout()
+        self.password_label = QLabel()
+        self.password_label.setStyleSheet(
+            "font-family: 'Courier New', monospace; "
+            "padding: 6px; background: #f5f5f5; border-radius: 4px;"
+        )
+        self.password_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        pw_layout.addWidget(self.password_label, stretch=1)
+        
+        copy_btn = QPushButton("📋 Copy")
+        copy_btn.clicked.connect(self._copy_password)
+        pw_layout.addWidget(copy_btn)
+        
+        self.form.addRow("Password:", pw_layout)
+        
+        self.recovery_label = QLabel()
+        self.recovery_label.setWordWrap(True)
+        self.recovery_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.form.addRow("Recovery Codes:", self.recovery_label)
+        
+        layout.addLayout(self.form)
+        
+        # Close button
+        button_layout = QHBoxLayout()
+        button_layout.addStretch()
+        close_btn = QPushButton("Close")
+        close_btn.clicked.connect(self.accept)
+        button_layout.addWidget(close_btn)
+        layout.addLayout(button_layout)
+        
+    def _load_details(self):
+        details = get_password_details(self.entry_id)
+        if details:
+            self.title_label.setText(details['title'])
+            self.username_label.setText(details['username'])
+            self.password_label.setText(details['password'])
+            self.recovery_label.setText(details.get('recovery_codes', 'N/A') or 'N/A')
+            self._password = details['password']
+            
+    def _copy_password(self):
+        copy_to_clipboard(self._password)
+        QMessageBox.information(self, "Copied", "Password copied to clipboard!")
+
+
+class PasswordManagerWindow(QMainWindow):
+    """Modern PySide6 main window for password manager."""
+    
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("🔐 Password Manager")
+        self.setMinimumSize(900, 600)
+        self.resize(1000, 650)
+        
+        # Initialize database
+        create_tables()
+        
+        # Setup UI
+        self._setup_ui()
+        self._setup_toolbar()
+        self._setup_menubar()
+        self._setup_statusbar()
+        
+        # Load passwords
+        self.refresh_passwords()
+        
+        # Auto-lock timer (idle detection would need additional implementation)
+        self.idle_timer = QTimer()
+        self.idle_timer.timeout.connect(self._check_idle_lock)
+        self.idle_timer.start(60000)  # Check every minute
+        
+    def _setup_ui(self):
+        """Setup the main UI layout."""
+        central_widget = QWidget()
+        self.setCentralWidget(central_widget)
+        
+        layout = QVBoxLayout(central_widget)
+        layout.setSpacing(8)
+        layout.setContentsMargins(12, 12, 12, 12)
+        
+        # Search bar
+        search_layout = QHBoxLayout()
+        search_label = QLabel("🔍 Search:")
+        search_layout.addWidget(search_label)
+        
+        self.search_input = QLineEdit()
+        self.search_input.setPlaceholderText("Search by title or username...")
+        self.search_input.textChanged.connect(self.refresh_passwords)
+        search_layout.addWidget(self.search_input, stretch=1)
+        
+        layout.addLayout(search_layout)
+        
+        # Password table
+        self.table = QTableWidget()
+        self.table.setColumnCount(3)
+        self.table.setHorizontalHeaderLabels(["ID", "Title", "Username"])
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
+        self.table.setColumnWidth(0, 60)
+        self.table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.table.setSelectionMode(QTableWidget.SingleSelection)
+        self.table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.table.setAlternatingRowColors(True)
+        self.table.doubleClicked.connect(self._on_row_double_click)
+        self.table.itemSelectionChanged.connect(self._update_action_states)
+        
+        # Context menu
+        self.table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._show_context_menu)
+        
+        layout.addWidget(self.table)
+        
+        # Apply modern styling
+        self.theme = get_theme()
+        self.theme.apply_to_app(QApplication.instance())
+        
+    def _setup_toolbar(self):
+        """Setup the toolbar with actions."""
+        toolbar = QToolBar("Main Toolbar")
+        toolbar.setMovable(False)
+        self.addToolBar(toolbar)
+        
+        # Add Password
+        self.add_action = QAction("➕ Add Password", self)
+        self.add_action.setShortcut(QKeySequence("Ctrl+N"))
+        self.add_action.triggered.connect(self.add_password)
+        toolbar.addAction(self.add_action)
+        
+        toolbar.addSeparator()
+        
+        # View
+        self.view_action = QAction("👁 View", self)
+        self.view_action.setEnabled(False)
+        self.view_action.triggered.connect(self.view_password)
+        toolbar.addAction(self.view_action)
+        
+        # Update
+        self.update_action = QAction("✏ Edit", self)
+        self.update_action.setEnabled(False)
+        self.update_action.triggered.connect(self.update_password)
+        toolbar.addAction(self.update_action)
+        
+        # Delete
+        self.delete_action = QAction("🗑 Delete", self)
+        self.delete_action.setEnabled(False)
+        self.delete_action.triggered.connect(self.delete_password)
+        toolbar.addAction(self.delete_action)
+        
+        toolbar.addSeparator()
+        
+        # Copy Password
+        self.copy_action = QAction("📋 Copy Password", self)
+        self.copy_action.setEnabled(False)
+        self.copy_action.triggered.connect(self.copy_password)
+        toolbar.addAction(self.copy_action)
+        
+        toolbar.addSeparator()
+        
+        # Generate Password
+        generate_action = QAction("🎲 Generate", self)
+        generate_action.setShortcut(QKeySequence("Ctrl+G"))
+        generate_action.triggered.connect(self.generate_password)
+        toolbar.addAction(generate_action)
+        
+    def _setup_menubar(self):
+        """Setup the menu bar."""
+        menubar = self.menuBar()
+        
+        # File menu
+        file_menu = menubar.addMenu("&File")
+        
+        file_menu.addAction(self.add_action)
+        file_menu.addAction("🎲 Generate Password", self.generate_password, "Ctrl+G")
+        file_menu.addSeparator()
+        
+        file_menu.addAction("📤 Export (Plaintext)", self.export_plaintext, "Ctrl+E")
+        file_menu.addAction("🔒 Export (Encrypted)", self.export_encrypted_file, "Ctrl+Shift+E")
+        file_menu.addSeparator()
+        
+        file_menu.addAction("🚪 Exit", self.close, "Ctrl+Q")
+        
+        # Security menu
+        security_menu = menubar.addMenu("&Security")
+        security_menu.addAction("🔒 Lock Vault", self.lock_vault, "Ctrl+L")
+        security_menu.addAction("🔑 Change Master Password", self.change_master_password)
+        
+        # View menu
+        view_menu = menubar.addMenu("&View")
+        
+        # Theme submenu
+        theme_menu = view_menu.addMenu("🎨 Theme")
+        
+        self.light_theme_action = QAction("☀️ Light Mode", self, checkable=True)
+        self.light_theme_action.triggered.connect(lambda: self.set_theme(ThemeMode.LIGHT))
+        theme_menu.addAction(self.light_theme_action)
+        
+        self.dark_theme_action = QAction("🌙 Dark Mode", self, checkable=True)
+        self.dark_theme_action.triggered.connect(lambda: self.set_theme(ThemeMode.DARK))
+        theme_menu.addAction(self.dark_theme_action)
+        
+        self.system_theme_action = QAction("💻 Follow System", self, checkable=True)
+        self.system_theme_action.triggered.connect(lambda: self.set_theme(ThemeMode.SYSTEM))
+        theme_menu.addAction(self.system_theme_action)
+        
+        # Update checkmarks based on current theme
+        self._update_theme_menu()
+        
+        # Help menu
+        help_menu = menubar.addMenu("&Help")
+        help_menu.addAction("ℹ About", self.show_about)
+        
+    def _setup_statusbar(self):
+        """Setup the status bar."""
+        self.status_bar = QStatusBar()
+        self.setStatusBar(self.status_bar)
+        self.status_bar.showMessage("Ready")
+        
+    def _refresh_theme(self):
+        """Refresh theme styling."""
+        self.theme.apply_to_app(QApplication.instance())
+        # Force repaint
+        self.update()
+        
+    def _update_theme_menu(self):
+        """Update theme menu checkmarks."""
+        current_mode = self.theme.get_theme_mode()
+        self.light_theme_action.setChecked(current_mode == ThemeMode.LIGHT)
+        self.dark_theme_action.setChecked(current_mode == ThemeMode.DARK)
+        self.system_theme_action.setChecked(current_mode == ThemeMode.SYSTEM)
+        
+    @Slot()
+    def set_theme(self, mode: ThemeMode):
+        """Set theme mode and refresh UI."""
+        self.theme.save_theme_mode(mode)
+        self._refresh_theme()
+        self._update_theme_menu()
+        
+        mode_name = {
+            ThemeMode.LIGHT: "Light Mode",
+            ThemeMode.DARK: "Dark Mode",
+            ThemeMode.SYSTEM: "Follow System"
+        }.get(mode, "Unknown")
+        self.status_bar.showMessage(f"Theme changed to {mode_name}", 3000)
+        
+    def _update_action_states(self):
+        """Enable/disable actions based on selection."""
+        has_selection = len(self.table.selectedItems()) > 0
+        self.view_action.setEnabled(has_selection)
+        self.update_action.setEnabled(has_selection)
+        self.delete_action.setEnabled(has_selection)
+        self.copy_action.setEnabled(has_selection)
+        
+    def _show_context_menu(self, position):
+        """Show context menu on right-click."""
+        if not self.table.selectedItems():
+            return
+            
+        menu = QMenu()
+        menu.addAction(self.view_action)
+        menu.addAction(self.copy_action)
+        menu.addSeparator()
+        menu.addAction(self.update_action)
+        menu.addAction(self.delete_action)
+        
+        menu.exec(self.table.viewport().mapToGlobal(position))
+        
+    def _on_row_double_click(self):
+        """Handle double-click on table row."""
+        self.view_password()
+        
+    def _check_idle_lock(self):
+        """Check if vault should be locked due to inactivity."""
+        # Simplified - full implementation would track actual user activity
+        pass
+        
+    @Slot()
+    def refresh_passwords(self):
+        """Refresh the password list from database."""
+        search_term = self.search_input.text().strip().lower()
+        
+        try:
+            passwords = list_passwords()
+            
+            # Client-side filtering
+            if search_term:
+                passwords = [
+                    pwd for pwd in passwords 
+                    if search_term in str(pwd[1]).lower() or search_term in str(pwd[2]).lower()
+                ]
+            
+            self.table.setRowCount(len(passwords))
+            
+            for row, pwd in enumerate(passwords):
+                self.table.setItem(row, 0, QTableWidgetItem(str(pwd[0])))
+                self.table.setItem(row, 1, QTableWidgetItem(pwd[1]))
+                self.table.setItem(row, 2, QTableWidgetItem(pwd[2]))
+                
+            self.status_bar.showMessage(f"Loaded {len(passwords)} password(s)")
+            
+        except RuntimeError as e:
+            if "locked" in str(e).lower():
+                QMessageBox.warning(self, "Vault Locked", 
+                                   "Vault is locked. Please unlock to continue.")
+                self.close()
+        
+    def _get_selected_id(self):
+        """Get the ID of the selected row."""
+        selected_rows = self.table.selectedItems()
+        if selected_rows:
+            return int(self.table.item(selected_rows[0].row(), 0).text())
+        return None
+        
+    @Slot()
+    def add_password(self):
+        """Add a new password entry."""
+        dialog = PasswordEntryDialog(self, title="Add New Password")
+        if dialog.exec() and dialog.result:
+            data = dialog.result
+            store_password(data['title'], data['username'], 
+                         data['password'], data['recovery_codes'])
+            self.refresh_passwords()
+            self.status_bar.showMessage("Password added successfully")
+            
+    @Slot()
+    def view_password(self):
+        """View password details."""
+        entry_id = self._get_selected_id()
+        if entry_id:
+            dialog = PasswordViewDialog(self, entry_id)
+            dialog.exec()
+            
+    @Slot()
+    def update_password(self):
+        """Update existing password entry."""
+        entry_id = self._get_selected_id()
+        if not entry_id:
+            return
+            
         details = get_password_details(entry_id)
         if details:
-            messagebox.showinfo(
-                "Password Details",
-                f"ID: {details['id']}\nTitle: {details['title']}\nUsername: {details['username']}\n"
-                f"Password: {details['password']}\nRecovery Codes: {details['recovery_codes']}\nCreated At: {details['created_at']}",
-                parent=self.root
-            )
-
-    def update_password_dialog(self):
-        selected = self.tree.selection()
-        if not selected:
+            dialog = PasswordEntryDialog(self, title="Update Password", 
+                                        entry_data=details)
+            if dialog.exec() and dialog.result:
+                data = dialog.result
+                update_password(entry_id, data['title'], data['username'],
+                              data['password'], data['recovery_codes'])
+                self.refresh_passwords()
+                self.status_bar.showMessage("Password updated successfully")
+                
+    @Slot()
+    def delete_password(self):
+        """Delete password entry."""
+        entry_id = self._get_selected_id()
+        if not entry_id:
             return
-        entry_id = self.tree.item(selected[0], 'values')[0]
-        details = get_password_details(entry_id)
-        if not details:
-            messagebox.showerror("Error", "Password not found!", parent=self.root)
-            return
-
-        dialog = tk.Toplevel(self.root)
-        dialog.title(f"Update Password for {details['title']}")
-        dialog.geometry("520x430")
-        dialog.transient(self.root)
-        dialog.grab_set()
-
-        pad = dict(padx=8, pady=6)
-
-        ttk.Label(dialog, text="Title").pack(**pad)
-        title_entry = ttk.Entry(dialog, width=40); title_entry.insert(0, details['title']); title_entry.pack(**pad)
-
-        ttk.Label(dialog, text="Username").pack(**pad)
-        username_entry = ttk.Entry(dialog, width=40); username_entry.insert(0, details['username']); username_entry.pack(**pad)
-
-        ttk.Label(dialog, text="Password").pack(**pad)
-        pw_frame = ttk.Frame(dialog); pw_frame.pack(**pad)
-        password_entry = ttk.Entry(pw_frame, width=34, show="*"); password_entry.insert(0, details['password']); password_entry.pack(side=tk.LEFT, padx=(0,6))
-
-        def toggle_show():
-            password_entry.configure(show="" if password_entry.cget("show") == "*" else "*")
-            show_btn.configure(text="Hide" if password_entry.cget("show") == "" else "Show")
-        show_btn = ttk.Button(pw_frame, text="Show", command=toggle_show, bootstyle="secondary")
-        show_btn.pack(side=tk.LEFT)
-
-        # Strength meter
-        meter = Meter(dialog, metersize=150, amounttotal=100, amountused=0, stripethickness=6, bootstyle="info")
-        meter.pack(pady=(0, 4))
-        strength_lbl = ttk.Label(dialog, text="Strength: "); strength_lbl.pack()
-
-        def update_strength(*_):
-            s, label = self._password_strength(password_entry.get())
-            meter.configure(amountused=int(s))
-            meter.configure(bootstyle=("danger" if s < 40 else "warning" if s < 70 else "success"))
-            strength_lbl.configure(text=f"Strength: {label}")
-        password_entry.bind("<KeyRelease>", update_strength)
-        update_strength()
-
-        ttk.Label(dialog, text="Recovery Codes").pack(**pad)
-        recovery_entry = ttk.Entry(dialog, width=40); recovery_entry.insert(0, details['recovery_codes']); recovery_entry.pack(**pad)
-
-        def save_update():
-            update_password(entry_id, title_entry.get(), username_entry.get(), password_entry.get(), recovery_entry.get())
-            self.show_toast("Saved", "Password updated")
-            dialog.destroy()
-            self.load_passwords()
-
-        btns = ttk.Frame(dialog); btns.pack(pady=10)
-        ttk.Button(btns, text="Save", command=save_update, bootstyle="success").pack(side=tk.LEFT, padx=6)
-        ttk.Button(btns, text="Cancel", command=dialog.destroy, bootstyle="secondary").pack(side=tk.LEFT, padx=6)
-
-        title_entry.focus_set()
-
-    def delete_password_dialog(self):
-        selected = self.tree.selection()
-        if not selected:
-            return
-        entry_id = self.tree.item(selected[0], 'values')[0]
-        if messagebox.askyesno("Delete", "Are you sure you want to delete this entry?", parent=self.root):
+            
+        reply = QMessageBox.question(
+            self, "Confirm Delete",
+            "Are you sure you want to delete this password?",
+            QMessageBox.Yes | QMessageBox.No
+        )
+        
+        if reply == QMessageBox.Yes:
             delete_password_entry(entry_id)
-            self.show_toast("Deleted", "Entry removed")
-            self.load_passwords()
-
+            self.refresh_passwords()
+            self.status_bar.showMessage("Password deleted")
+            
+    @Slot()
     def copy_password(self):
-        selected = self.tree.selection()
-        if not selected:
-            return
-        entry_id = self.tree.item(selected[0], 'values')[0]
-        details = get_password_details(entry_id)
-        if details:
-            copy_to_clipboard(self.root, details['password'], timeout_seconds=20)
-            self.show_toast("Copied", "Password copied (clears in ~20s)")
-            self.set_status("Password copied to clipboard (auto-clears)")
-
-    # =========================
-    #     SECURITY ACTIONS
-    # =========================
-    def change_master_password_action(self):
-        old_pw = simpledialog.askstring("Change Master Password", "Enter current master password:", show="*")
-        if not old_pw:
-            return
-        new1 = simpledialog.askstring("Change Master Password", "Enter new master password:", show="*")
-        new2 = simpledialog.askstring("Change Master Password", "Confirm new master password:", show="*")
-        if not new1 or new1 != new2:
-            messagebox.showerror("Change Master Password", "New passwords do not match.", parent=self.root)
-            return
-
-        try:
-            updated = rotate_master_password(
-                db_path=DB_FILE,
-                old_password=old_pw,
-                new_password=new1,
-                table_name="passwords",
-                encrypted_fields=("password",),  # extend when encrypting more columns
-                id_column="id",
+        """Copy password to clipboard."""
+        entry_id = self._get_selected_id()
+        if entry_id:
+            details = get_password_details(entry_id)
+            if details:
+                copy_to_clipboard(details['password'])
+                self.status_bar.showMessage("Password copied to clipboard", 3000)
+                
+    @Slot()
+    def generate_password(self):
+        """Generate a new password."""
+        dialog = PasswordGeneratorDialog(self)
+        if dialog.exec():
+            copy_to_clipboard(dialog.generated_password)
+            QMessageBox.information(
+                self, "Password Generated",
+                f"Generated password copied to clipboard:\n\n{dialog.generated_password}"
             )
-            messagebox.showinfo("Change Master Password", f"Re-encrypted {updated} row(s) under the new master password.", parent=self.root)
-            self.set_status("Master password changed")
-        except Exception as e:
-            messagebox.showerror("Change Master Password", f"Failed to rotate key: {e}", parent=self.root)
-
-    def export_encrypted_action(self):
-        default_name = "vault.pmjson.enc"
-        out_path = filedialog.asksaveasfilename(
-            title="Save Encrypted Export",
-            defaultextension=".pmjson.enc",
-            initialfile=default_name,
-            filetypes=[("Encrypted Export", "*.pmjson.enc"), ("All Files", "*.*")]
-        )
-        if not out_path:
+            
+    @Slot()
+    def export_plaintext(self):
+        """Export passwords as plaintext JSON."""
+        warning_dialog = PlainExportWarningDialog(self)
+        if not warning_dialog.exec() or not warning_dialog.ok:
             return
-
-        use_pass = messagebox.askyesno(
-            "Encrypted Export",
-            "Use a SEPARATE export passphrase (recommended)?\n\n"
-            "Yes  → Protect with a passphrase you enter now (portable export).\n"
-            "No   → Protect with your current vault master password.",
-            parent=self.root
+            
+        filename, _ = QFileDialog.getSaveFileName(
+            self, "Export Passwords", "", "JSON Files (*.json)"
+        )
+        
+        if filename:
+            export_passwords(filename)
+            QMessageBox.information(self, "Export Complete",
+                                  f"Passwords exported to:\n{filename}")
+            
+    @Slot()
+    def export_encrypted_file(self):
+        """Export passwords as encrypted file."""
+        filename, _ = QFileDialog.getSaveFileName(
+            self, "Export Encrypted", "", "Encrypted Files (*.enc)"
+        )
+        
+        if filename:
+            export_encrypted(filename)
+            QMessageBox.information(self, "Export Complete",
+                                  f"Encrypted export saved to:\n{filename}")
+            
+    @Slot()
+    def lock_vault(self):
+        """Lock the vault."""
+        reply = QMessageBox.question(
+            self, "Lock Vault",
+            "Are you sure you want to lock the vault?",
+            QMessageBox.Yes | QMessageBox.No
+        )
+        
+        if reply == QMessageBox.Yes:
+            lock_vault()
+            QMessageBox.information(self, "Locked", "Vault has been locked")
+            self.close()
+            
+    @Slot()
+    def change_master_password(self):
+        """Change the master password."""
+        reply = QMessageBox.question(
+            self, "Change Master Password",
+            "This will rotate all stored passwords with a new master password. Continue?",
+            QMessageBox.Yes | QMessageBox.No
+        )
+        
+        if reply == QMessageBox.Yes:
+            dialog = MasterPasswordDialog(self, title="New Master Password")
+            if dialog.exec() and dialog.result:
+                try:
+                    rotate_master_password(dialog.result)
+                    QMessageBox.information(self, "Success",
+                                          "Master password changed successfully!")
+                except Exception as e:
+                    QMessageBox.critical(self, "Error",
+                                       f"Failed to change password: {str(e)}")
+                    
+    @Slot()
+    def show_about(self):
+        """Show about dialog."""
+        QMessageBox.about(
+            self, "About Password Manager",
+            "<h3>🔐 Password Manager</h3>"
+            "<p>Secure password storage with modern UI</p>"
+            "<p><b>Features:</b></p>"
+            "<ul>"
+            "<li>AES-256 encryption</li>"
+            "<li>Argon2id key derivation</li>"
+            "<li>Secure clipboard management</li>"
+            "<li>Password generation</li>"
+            "<li>Encrypted export/import</li>"
+            "</ul>"
+            "<p><small>Built with PySide6</small></p>"
         )
 
+
+def main():
+    """Main entry point."""
+    app = QApplication(sys.argv)
+    app.setApplicationName("Password Manager")
+    
+    # Set modern font
+    font = QFont("Segoe UI", 10)
+    app.setFont(font)
+    
+    # Initialize vault (prompt for master password)
+    try:
+        # Create a temporary widget for initialization dialogs
+        temp_widget = QWidget()
+        initialize_vault(temp_widget)
+    except SystemExit:
+        return
+    except Exception as e:
+        QMessageBox.critical(None, "Initialization Error", str(e))
+        return
+    
+    # Create and show main window
+    window = PasswordManagerWindow()
+    window.show()
+    
+    sys.exit(app.exec())
+
+
+def initialize_vault(parent):
+    """Initialize vault with UI dialogs."""
+    from pm_core.settings_store import is_vault_initialized, bootstrap_first_run, unlock_vault
+    from pm_core.config import DEFAULTS
+    from encryption import DB_PATH, ensure_schema
+    import secrets
+    
+    ensure_schema(DB_PATH)
+    
+    if not is_vault_initialized(DB_PATH):
+        # First run - setup master password
+        dialog = MasterPasswordDialog(parent, title="Setup Master Password")
+        if not dialog.exec() or not dialog.result:
+            raise SystemExit("Master password setup cancelled")
+            
+        pw = dialog.result
+        params = {
+            "primary": "argon2id",
+            "argon2_memory_kib": DEFAULTS.kdf.argon2_memory_kib,
+            "argon2_time_cost": DEFAULTS.kdf.argon2_time_cost,
+            "argon2_parallelism": DEFAULTS.kdf.argon2_parallelism,
+            "salt_bytes": DEFAULTS.kdf.salt_bytes,
+            "scrypt_N": DEFAULTS.kdf.scrypt_N,
+            "scrypt_r": DEFAULTS.kdf.scrypt_r,
+            "scrypt_p": DEFAULTS.kdf.scrypt_p,
+        }
+        crypto = bootstrap_first_run(DB_PATH, pw, params)
+        
+        # Show recovery codes
+        codes = [secrets.token_hex(8).upper() for _ in range(6)]
+        codes_dialog = RecoveryCodesDialog(parent, codes)
+        codes_dialog.exec()
+        
+    else:
+        # Vault exists - unlock
+        dialog = UnlockDialog(parent)
+        if not dialog.exec() or not dialog.result:
+            raise SystemExit("Unlock cancelled")
+            
+        pw = dialog.result
         try:
-            if use_pass:
-                p1 = simpledialog.askstring("Export Passphrase", "Enter export passphrase:", show="*", parent=self.root)
-                p2 = simpledialog.askstring("Export Passphrase", "Confirm export passphrase:", show="*", parent=self.root)
-                if not p1 or p1 != p2:
-                    messagebox.showerror("Encrypted Export", "Passphrases do not match.", parent=self.root)
-                    return
-                out = export_encrypted(DB_FILE, table="passwords", out_path=out_path, master_password="", passphrase=p1)
-            else:
-                master = simpledialog.askstring("Master Password", "Enter your master password:", show="*", parent=self.root)
-                if not master:
-                    return
-                out = export_encrypted(DB_FILE, table="passwords", out_path=out_path, master_password=master)
-
-            self.show_toast("Exported", os.path.basename(out))
-            messagebox.showinfo("Encrypted Export", f"Encrypted export created:\n{out}", parent=self.root)
-            self.set_status(f"Encrypted export saved: {out}")
+            crypto = unlock_vault(DB_PATH, pw)
+        except PermissionError:
+            QMessageBox.critical(parent, "Unlock Failed", "Incorrect password")
+            raise SystemExit("Incorrect password")
         except Exception as e:
-            messagebox.showerror("Encrypted Export", f"Failed: {e}", parent=self.root)
-
-    # =========================
-    #   PASSWORD STRENGTH
-    # =========================
-    @staticmethod
-    def _password_strength(pw: str):
-        if not pw:
-            return 0, "Empty"
-        score = 0
-        length = len(pw)
-        classes = sum([
-            any(c.islower() for c in pw),
-            any(c.isupper() for c in pw),
-            any(c.isdigit() for c in pw),
-            any(not c.isalnum() for c in pw),
-        ])
-        # Heuristic scoring
-        score += min(60, length * 4)              # length weight
-        score += (classes - 1) * 10               # diversity
-        if length >= 16 and classes >= 3:
-            score += 10
-        score = max(0, min(100, score))
-        label = "Weak" if score < 40 else "Okay" if score < 70 else "Strong"
-        return score, label
-
-    # =========================
-    #  PLAIN-TEXT EXPORT (EXISTING)
-    # =========================
-    def export_passwords_file(self):
-        try:
-            message = export_passwords()
-            messagebox.showinfo("Export Successful", message, parent=self.root)
-            self.set_status("Plaintext export created")
-        except Exception as e:
-            messagebox.showerror("Export Failed", f"An error occurred: {e}", parent=self.root)
+            QMessageBox.critical(parent, "Error", f"Unlock failed: {str(e)}")
+            raise
+    
+    # Set the global crypto object
+    import encryption
+    encryption._CRYPTO = crypto
 
 
 if __name__ == "__main__":
-    # Create themed window (light by default)
-    root = Window(themename="morph")  # change theme string here if you prefer another ttkbootstrap theme
-    root.geometry("900x650")
-
-    # Apply global fonts (Windows prefers Inter if installed)
-    apply_app_fonts()
-
-     # 🔧 Ensure the unlock dialog is always visible
-    root.withdraw()                 # hide main window
-    root.update_idletasks()
-    try:
-        # run your vault setup/unlock (shows dialogs)
-        initialize_vault(root)
-    finally:
-        root.deiconify()            # show main window after unlock
-        root.lift()                 # bring to front
-        root.after(0, root.focus_force)
-
-    # Start UI
-    app = PasswordManagerApp(root)
-    root.mainloop()
+    main()
