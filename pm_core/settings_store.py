@@ -85,6 +85,19 @@ def bootstrap_first_run(db_path: str, master_password: str, kdf_params: Dict) ->
     conn.close()
     return crypto
 
+def is_vault_initialized(db_path: str) -> bool:
+    """Check if the vault has been initialized (has salt, kdf_params, and canary)."""
+    if not os.path.exists(db_path):
+        return False
+    conn = _connect(db_path)
+    try:
+        salt = get_setting(conn, "salt")
+        kdf_params_b = get_setting(conn, "kdf_params")
+        canary = get_setting(conn, "canary")
+        return bool(salt and kdf_params_b and canary)
+    finally:
+        conn.close()
+
 def unlock_vault(db_path: str, master_password: str) -> VaultCrypto:
     conn = _connect(db_path)
     try:
