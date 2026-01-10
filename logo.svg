@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="256" height="256" viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <!-- Vibrant gradients with dark theme colors -->
+    <linearGradient id="primaryGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#ff8c6a;stop-opacity:1" />
+      <stop offset="50%" style="stop-color:#ff6b4a;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#e94e2b;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient id="accentGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#5ce1e6;stop-opacity:1" />
+      <stop offset="50%" style="stop-color:#3bc9db;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#22a8c7;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient id="bgGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#1a2130;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#0f131a;stop-opacity:1" />
+    </linearGradient>
+    <radialGradient id="glowOrange" cx="50%" cy="50%" r="50%">
+      <stop offset="30%" style="stop-color:#ff6b4a;stop-opacity:0.6" />
+      <stop offset="100%" style="stop-color:#ff6b4a;stop-opacity:0" />
+    </radialGradient>
+    <radialGradient id="glowCyan" cx="50%" cy="50%" r="50%">
+      <stop offset="30%" style="stop-color:#3bc9db;stop-opacity:0.6" />
+      <stop offset="100%" style="stop-color:#3bc9db;stop-opacity:0" />
+    </radialGradient>
+    <filter id="strongShadow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="6"/>
+      <feOffset dx="0" dy="6" result="offsetblur"/>
+      <feComponentTransfer>
+        <feFuncA type="linear" slope="0.8"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  
+  <!-- Dark Background -->
+  <rect width="256" height="256" fill="url(#bgGradient)"/>
+  
+  <!-- Glow effects -->
+  <circle cx="128" cy="120" r="90" fill="url(#glowOrange)"/>
+  <circle cx="180" cy="160" r="60" fill="url(#glowCyan)"/>
+  
+  <!-- Shield outline for extra security feel -->
+  <path d="M 128 30 L 185 55 L 185 120 Q 185 180, 128 210 Q 71 180, 71 120 L 71 55 Z" 
+        fill="none" stroke="url(#accentGradient)" stroke-width="3" opacity="0.3"/>
+  
+  <!-- Lock Body with vibrant gradient -->
+  <g filter="url(#strongShadow)">
+    <rect x="83" y="115" width="90" height="80" rx="12" ry="12" fill="url(#primaryGradient)"/>
+    
+    <!-- Highlight on lock body -->
+    <rect x="88" y="120" width="35" height="70" rx="8" ry="8" fill="#ffffff" opacity="0.15"/>
+    
+    <!-- Lock Shackle -->
+    <path d="M 100 115 L 100 80 Q 100 50, 128 50 Q 156 50, 156 80 L 156 115" 
+          fill="none" stroke="url(#primaryGradient)" stroke-width="18" stroke-linecap="round"/>
+    
+    <!-- Inner shackle highlight -->
+    <path d="M 100 115 L 100 80 Q 100 50, 128 50 Q 156 50, 156 80 L 156 115" 
+          fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" opacity="0.5"/>
+    
+    <!-- Lock shackle inner glow -->
+    <path d="M 100 115 L 100 80 Q 100 50, 128 50 Q 156 50, 156 80 L 156 115" 
+          fill="none" stroke="url(#accentGradient)" stroke-width="3" stroke-linecap="round" opacity="0.6"/>
+  </g>
+  
+  <!-- Keyhole with cyan accent -->
+  <g filter="url(#strongShadow)">
+    <circle cx="128" cy="160" r="10" fill="url(#accentGradient)"/>
+    <rect x="123" y="160" width="10" height="22" fill="url(#accentGradient)"/>
+    <!-- Keyhole highlight -->
+    <circle cx="128" cy="160" r="10" fill="#5ce1e6" opacity="0.3"/>
+  </g>
+  
+  <!-- Decorative circuit lines -->
+  <g opacity="0.3" stroke="url(#accentGradient)" stroke-width="2" fill="none">
+    <path d="M 60 155 L 75 155"/>
+    <circle cx="78" cy="155" r="3" fill="url(#accentGradient)"/>
+    <path d="M 178 155 L 196 155"/>
+    <circle cx="175" cy="155" r="3" fill="url(#accentGradient)"/>
+    <path d="M 128 205 L 128 220"/>
+    <circle cx="128" cy="202" r="3" fill="url(#accentGradient)"/>
+  </g>
+  
+  <!-- Glowing particles -->
+  <circle cx="90" cy="95" r="2" fill="#3bc9db" opacity="0.8">
+    <animate attributeName="opacity" values="0.8;0.3;0.8" dur="2s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="166" cy="105" r="2" fill="#ff6b4a" opacity="0.8">
+    <animate attributeName="opacity" values="0.3;0.8;0.3" dur="2.5s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="75" cy="130" r="1.5" fill="#3bc9db" opacity="0.6">
+    <animate attributeName="opacity" values="0.6;0.2;0.6" dur="3s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="181" cy="140" r="1.5" fill="#ff6b4a" opacity="0.6">
+    <animate attributeName="opacity" values="0.2;0.6;0.2" dur="2.2s" repeatCount="indefinite"/>
+  </circle>
+</svg>

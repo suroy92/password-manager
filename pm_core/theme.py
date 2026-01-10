@@ -294,6 +294,184 @@ class Theme:
             QScrollBar::handle:vertical:hover {{
                 background-color: {colors['accent']};
             }}
+            
+            /* === THREE PANEL LAYOUT === */
+            
+            /* Sidebar */
+            #sidebar {{
+                background-color: {colors['header_bg']};
+                border-right: 1px solid {colors['border']};
+            }}
+            
+            #navButton {{
+                text-align: left;
+                padding: 10px 16px;
+                border: none;
+                border-radius: 6px;
+                background-color: transparent;
+                color: {colors['text_color']};
+                font-size: 13px;
+                font-weight: normal;
+            }}
+            
+            #navButton:hover {{
+                background-color: {colors['hover']};
+            }}
+            
+            #navButton:checked {{
+                background-color: {colors['primary']};
+                color: white;
+                font-weight: bold;
+            }}
+            
+            #categoryList {{
+                background-color: transparent;
+                border: none;
+                outline: none;
+            }}
+            
+            #categoryList::item {{
+                padding: 8px 12px;
+                border-radius: 4px;
+                color: {colors['text_color']};
+            }}
+            
+            #categoryList::item:hover {{
+                background-color: {colors['hover']};
+            }}
+            
+            #categoryList::item:selected {{
+                background-color: {colors['primary']};
+                color: white;
+            }}
+            
+            #addCategoryBtn {{
+                background-color: transparent;
+                color: {colors['text_color']};
+                border: 1px solid {colors['border']};
+                border-radius: 12px;
+                padding: 2px;
+                font-size: 12px;
+                font-weight: bold;
+            }}
+            
+            #addCategoryBtn:hover {{
+                background-color: {colors['hover']};
+            }}
+            
+            #newItemBtn {{
+                background-color: {colors['accent']};
+                color: white;
+                font-weight: bold;
+                border: none;
+                border-radius: 6px;
+                padding: 10px;
+            }}
+            
+            #newItemBtn:hover {{
+                background-color: {colors['primary']};
+            }}
+            
+            /* Item List Panel */
+            #itemListPanel {{
+                background-color: {colors['bg_color']};
+            }}
+            
+            #searchContainer {{
+                background-color: {colors['header_bg']};
+                border-bottom: 1px solid {colors['border']};
+            }}
+            
+            #searchInput {{
+                background-color: {colors['card_bg']};
+                border: 1px solid {colors['border']};
+                border-radius: 18px;
+                padding: 8px 16px;
+                font-size: 13px;
+            }}
+            
+            #searchInput:focus {{
+                border: 1px solid {colors['accent']};
+            }}
+            
+            #itemList {{
+                background-color: {colors['bg_color']};
+                border: none;
+                outline: none;
+            }}
+            
+            #itemList::item {{
+                border-bottom: 1px solid {colors['border']};
+                background-color: transparent;
+            }}
+            
+            #itemList::item:hover {{
+                background-color: {colors['hover']};
+            }}
+            
+            #itemList::item:selected {{
+                background-color: {colors['selected_bg']};
+            }}
+            
+            #itemWidget {{
+                background-color: transparent;
+            }}
+            
+            #subtitleLabel {{
+                color: {colors['disabled']};
+            }}
+            
+            /* Detail Panel */
+            #detailPanel {{
+                background-color: {colors['bg_color']};
+            }}
+            
+            #detailScroll {{
+                border: none;
+                background-color: {colors['bg_color']};
+            }}
+            
+            #actionBtn {{
+                background-color: transparent;
+                border: 1px solid {colors['border']};
+                border-radius: 16px;
+                padding: 6px;
+                font-size: 14px;
+            }}
+            
+            #actionBtn:hover {{
+                background-color: {colors['hover']};
+            }}
+            
+            #fieldLabel {{
+                color: {colors['disabled']};
+                font-size: 10px;
+                font-weight: bold;
+                text-transform: uppercase;
+            }}
+            
+            #copyBtn {{
+                background-color: transparent;
+                border: 1px solid {colors['border']};
+                border-radius: 14px;
+                padding: 4px;
+            }}
+            
+            #copyBtn:hover {{
+                background-color: {colors['hover']};
+            }}
+            
+            #separator {{
+                color: {colors['border']};
+            }}
+            
+            #emptyLabel {{
+                color: {colors['disabled']};
+            }}
+            
+            #panelSeparator {{
+                background-color: {colors['border']};
+            }}
         """
         
     def apply_to_app(self, app):

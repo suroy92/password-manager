@@ -180,10 +180,10 @@ class UnlockDialog(QDialog):
         self.password_input.setFocus()
         
     def _toggle_visibility(self, state):
-        if state == Qt.Checked:
-            self.password_input.setEchoMode(QLineEdit.Normal)
+        if self.show_checkbox.isChecked():
+            self.password_input.setEchoMode(QLineEdit.EchoMode.Normal)
         else:
-            self.password_input.setEchoMode(QLineEdit.Password)
+            self.password_input.setEchoMode(QLineEdit.EchoMode.Password)
             
     def _on_unlock(self):
         password = self.password_input.text()

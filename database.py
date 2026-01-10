@@ -26,6 +26,8 @@ def get_db_connection():
 def create_tables():
     conn = get_db_connection()
     cursor = conn.cursor()
+    
+    # Passwords table
     cursor.execute(
         """
         CREATE TABLE IF NOT EXISTS passwords (
@@ -34,12 +36,93 @@ def create_tables():
             username TEXT,
             password BLOB NOT NULL,
             recovery_codes BLOB,
+            category TEXT,
+            is_favorite INTEGER DEFAULT 0,
+            website TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT
+        )
+        """
+    )
+    
+    # Credit cards table
+    cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS credit_cards (
+            id INTEGER PRIMARY KEY,
+            title TEXT NOT NULL,
+            cardholder_name BLOB NOT NULL,
+            card_number BLOB NOT NULL,
+            expiry_month BLOB NOT NULL,
+            expiry_year BLOB NOT NULL,
+            cvv BLOB NOT NULL,
+            category TEXT,
+            is_favorite INTEGER DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT
+        )
+        """
+    )
+    
+    # Notes table
+    cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS notes (
+            id INTEGER PRIMARY KEY,
+            title TEXT NOT NULL,
+            content BLOB NOT NULL,
+            category TEXT,
+            is_favorite INTEGER DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT
+        )
+        """
+    )
+    
+    # Categories table
+    cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS categories (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL UNIQUE,
+            icon TEXT,
             created_at TEXT NOT NULL
         )
         """
     )
+    
     conn.commit()
     conn.close()
+    
+    # Upgrade existing schema if needed
+    upgrade_schema()
+
+
+def upgrade_schema():
+    """Upgrade existing database schema to add new columns."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    
+    try:
+        # Check if passwords table has the new columns
+        cursor.execute("PRAGMA table_info(passwords)")
+        columns = {col[1] for col in cursor.fetchall()}
+        
+        # Add missing columns to passwords table
+        if 'category' not in columns:
+            cursor.execute("ALTER TABLE passwords ADD COLUMN category TEXT")
+        if 'is_favorite' not in columns:
+            cursor.execute("ALTER TABLE passwords ADD COLUMN is_favorite INTEGER DEFAULT 0")
+        if 'website' not in columns:
+            cursor.execute("ALTER TABLE passwords ADD COLUMN website TEXT")
+        if 'updated_at' not in columns:
+            cursor.execute("ALTER TABLE passwords ADD COLUMN updated_at TEXT")
+            
+        conn.commit()
+    except Exception as e:
+        print(f"Schema upgrade info: {e}")
+    finally:
+        conn.close()
 
 
 def generate_secure_password(length=10, numbers=False, symbols=False):
@@ -56,7 +139,7 @@ def generate_secure_password(length=10, numbers=False, symbols=False):
     return "".join(random.choice(chars) for _ in range(length))
 
 
-def store_password(title, username, password, recovery_codes=None):
+def store_password(title, username, password, recovery_codes=None, category=None, website=None):
     conn = get_db_connection()
     cursor = conn.cursor()
     encrypted_password = encrypt(password)
@@ -64,10 +147,11 @@ def store_password(title, username, password, recovery_codes=None):
 
     cursor.execute(
         """
-        INSERT INTO passwords (title, username, password, recovery_codes, created_at)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT INTO passwords (title, username, password, recovery_codes, category, website, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """,
-        (title, username, encrypted_password, encrypted_codes, datetime.now().isoformat()),
+        (title, username, encrypted_password, encrypted_codes, category, website, 
+         datetime.now().isoformat(), datetime.now().isoformat()),
     )
     conn.commit()
     conn.close()
@@ -77,7 +161,7 @@ def store_password(title, username, password, recovery_codes=None):
 def list_passwords():
     conn = get_db_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT id, title, username FROM passwords")
+    cursor.execute("SELECT id, title, username, category, is_favorite FROM passwords ORDER BY title")
     rows = cursor.fetchall()
     conn.close()
     return rows
@@ -99,12 +183,16 @@ def get_password_details(entry_id):
             "username": row[2],
             "password": decrypted_password,
             "recovery_codes": decrypted_codes,
-            "created_at": row[5],
+            "category": row[5],
+            "is_favorite": row[6],
+            "website": row[7],
+            "created_at": row[8],
+            "updated_at": row[9],
         }
     return None
 
 
-def update_password(entry_id, title, username, password, recovery_codes=None):
+def update_password(entry_id, title, username, password, recovery_codes=None, category=None, website=None):
     conn = get_db_connection()
     cursor = conn.cursor()
     encrypted_password = encrypt(password)
@@ -113,10 +201,11 @@ def update_password(entry_id, title, username, password, recovery_codes=None):
     cursor.execute(
         """
         UPDATE passwords
-        SET title = ?, username = ?, password = ?, recovery_codes = ?
+        SET title = ?, username = ?, password = ?, recovery_codes = ?, category = ?, website = ?, updated_at = ?
         WHERE id = ?
         """,
-        (title, username, encrypted_password, encrypted_codes, entry_id),
+        (title, username, encrypted_password, encrypted_codes, category, website, 
+         datetime.now().isoformat(), entry_id),
     )
     conn.commit()
     conn.close()
@@ -194,6 +283,286 @@ def export_passwords():
         json.dump(exported_data, f_json, indent=4)
 
     return f"Passwords exported to {file_path}"
+
+
+# ========== CREDIT CARDS ==========
+
+def store_credit_card(title, cardholder_name, card_number, expiry_month, expiry_year, cvv, category=None):
+    """Store a new credit card."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    
+    encrypted_name = encrypt(cardholder_name)
+    encrypted_number = encrypt(card_number)
+    encrypted_month = encrypt(expiry_month)
+    encrypted_year = encrypt(expiry_year)
+    encrypted_cvv = encrypt(cvv)
+    
+    cursor.execute(
+        """
+        INSERT INTO credit_cards (title, cardholder_name, card_number, expiry_month, expiry_year, cvv, category, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (title, encrypted_name, encrypted_number, encrypted_month, encrypted_year, encrypted_cvv, category,
+         datetime.now().isoformat(), datetime.now().isoformat()),
+    )
+    conn.commit()
+    conn.close()
+    return True
+
+
+def list_credit_cards():
+    """List all credit cards (returns only non-sensitive data)."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, title, category, is_favorite FROM credit_cards ORDER BY title")
+    rows = cursor.fetchall()
+    conn.close()
+    return rows
+
+
+def get_credit_card_details(card_id):
+    """Get full credit card details."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM credit_cards WHERE id = ?", (card_id,))
+    row = cursor.fetchone()
+    conn.close()
+    
+    if row:
+        return {
+            "id": row[0],
+            "title": row[1],
+            "cardholder_name": decrypt(row[2]),
+            "card_number": decrypt(row[3]),
+            "expiry_month": decrypt(row[4]),
+            "expiry_year": decrypt(row[5]),
+            "cvv": decrypt(row[6]),
+            "category": row[7],
+            "is_favorite": row[8],
+            "created_at": row[9],
+            "updated_at": row[10],
+        }
+    return None
+
+
+def update_credit_card(card_id, title, cardholder_name, card_number, expiry_month, expiry_year, cvv, category=None):
+    """Update a credit card."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    
+    encrypted_name = encrypt(cardholder_name)
+    encrypted_number = encrypt(card_number)
+    encrypted_month = encrypt(expiry_month)
+    encrypted_year = encrypt(expiry_year)
+    encrypted_cvv = encrypt(cvv)
+    
+    cursor.execute(
+        """
+        UPDATE credit_cards
+        SET title = ?, cardholder_name = ?, card_number = ?, expiry_month = ?, expiry_year = ?, cvv = ?, category = ?, updated_at = ?
+        WHERE id = ?
+        """,
+        (title, encrypted_name, encrypted_number, encrypted_month, encrypted_year, encrypted_cvv, category,
+         datetime.now().isoformat(), card_id),
+    )
+    conn.commit()
+    conn.close()
+    return True
+
+
+def delete_credit_card(card_id):
+    """Delete a credit card."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM credit_cards WHERE id = ?", (card_id,))
+    conn.commit()
+    conn.close()
+    return True
+
+
+# ========== NOTES ==========
+
+def store_note(title, content, category=None):
+    """Store a new encrypted note."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    
+    encrypted_content = encrypt(content)
+    
+    cursor.execute(
+        """
+        INSERT INTO notes (title, content, category, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (title, encrypted_content, category, datetime.now().isoformat(), datetime.now().isoformat()),
+    )
+    conn.commit()
+    conn.close()
+    return True
+
+
+def list_notes():
+    """List all notes."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, title, category, is_favorite FROM notes ORDER BY title")
+    rows = cursor.fetchall()
+    conn.close()
+    return rows
+
+
+def get_note_details(note_id):
+    """Get full note details."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM notes WHERE id = ?", (note_id,))
+    row = cursor.fetchone()
+    conn.close()
+    
+    if row:
+        return {
+            "id": row[0],
+            "title": row[1],
+            "content": decrypt(row[2]),
+            "category": row[3],
+            "is_favorite": row[4],
+            "created_at": row[5],
+            "updated_at": row[6],
+        }
+    return None
+
+
+def update_note(note_id, title, content, category=None):
+    """Update a note."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    
+    encrypted_content = encrypt(content)
+    
+    cursor.execute(
+        """
+        UPDATE notes
+        SET title = ?, content = ?, category = ?, updated_at = ?
+        WHERE id = ?
+        """,
+        (title, encrypted_content, category, datetime.now().isoformat(), note_id),
+    )
+    conn.commit()
+    conn.close()
+    return True
+
+
+def delete_note(note_id):
+    """Delete a note."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM notes WHERE id = ?", (note_id,))
+    conn.commit()
+    conn.close()
+    return True
+
+
+# ========== CATEGORIES ==========
+
+def add_category(name, icon="📁"):
+    """Add a new category."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    
+    try:
+        cursor.execute(
+            """
+            INSERT INTO categories (name, icon, created_at)
+            VALUES (?, ?, ?)
+            """,
+            (name, icon, datetime.now().isoformat()),
+        )
+        conn.commit()
+        conn.close()
+        return True
+    except sqlite3.IntegrityError:
+        conn.close()
+        return False  # Category already exists
+
+
+def list_categories():
+    """List all categories."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, name, icon FROM categories ORDER BY name")
+    rows = cursor.fetchall()
+    conn.close()
+    return rows
+
+
+def delete_category(category_id):
+    """Delete a category."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM categories WHERE id = ?", (category_id,))
+    conn.commit()
+    conn.close()
+    return True
+
+
+# ========== FAVORITES ==========
+
+def toggle_favorite(item_type, item_id):
+    """Toggle favorite status for an item (password, card, or note)."""
+    table_map = {
+        "password": "passwords",
+        "card": "credit_cards",
+        "note": "notes"
+    }
+    
+    if item_type not in table_map:
+        return False
+        
+    table = table_map[item_type]
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    
+    # Get current status
+    cursor.execute(f"SELECT is_favorite FROM {table} WHERE id = ?", (item_id,))
+    row = cursor.fetchone()
+    
+    if row:
+        new_status = 0 if row[0] else 1
+        cursor.execute(f"UPDATE {table} SET is_favorite = ? WHERE id = ?", (new_status, item_id))
+        conn.commit()
+        conn.close()
+        return True
+    
+    conn.close()
+    return False
+
+
+def get_favorites():
+    """Get all favorite items."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    
+    favorites = {
+        "passwords": [],
+        "cards": [],
+        "notes": []
+    }
+    
+    # Get favorite passwords
+    cursor.execute("SELECT id, title, username FROM passwords WHERE is_favorite = 1 ORDER BY title")
+    favorites["passwords"] = cursor.fetchall()
+    
+    # Get favorite cards
+    cursor.execute("SELECT id, title FROM credit_cards WHERE is_favorite = 1 ORDER BY title")
+    favorites["cards"] = cursor.fetchall()
+    
+    # Get favorite notes
+    cursor.execute("SELECT id, title FROM notes WHERE is_favorite = 1 ORDER BY title")
+    favorites["notes"] = cursor.fetchall()
+    
+    conn.close()
+    return favorites
 
 
 class Color:
